@@ -331,20 +331,11 @@
     li.querySelector('[data-a=det]').addEventListener('click', function () {
       if (!det.hidden) { det.hidden = true; return; }
       det.hidden = false;
-      var sug = p.sugerido
-        ? '<p class="cli-res"><b>Mensaje sugerido</b></p><div class="sug">' + esc(p.sugerido) + '</div>' +
-          '<div class="det-acc">' + (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '?text=' + encodeURIComponent(p.sugerido) + '">Enviar por WhatsApp</a>' : '') +
-          '<button class="mini" data-a="copiar">Copiar</button></div>'
-        : '';
-      det.innerHTML = sug + '<div class="chat-box"><p class="l-sub">Cargando chat…</p></div>' +
+      var puedeSugerir = yo.claude && p.mensajes && !(etapa(p.etapa) || {}).cierra;
+      det.innerHTML = (puedeSugerir ? '<div class="sug-box"></div>' : '') +
+        '<div class="chat-box"><p class="l-sub">Cargando chat…</p></div>' +
         '<div class="det-acc"><button class="mini peligro" data-a="borrar">Eliminar cliente</button></div>';
-      var cp = det.querySelector('[data-a=copiar]');
-      if (cp) cp.addEventListener('click', function () {
-        (navigator.clipboard ? navigator.clipboard.writeText(p.sugerido) : Promise.reject()).then(function () {
-          cp.textContent = 'Copiado';
-          setTimeout(function () { cp.textContent = 'Copiar'; }, 1500);
-        }).catch(function () { prompt('Copia el mensaje:', p.sugerido); });
-      });
+      if (puedeSugerir) pintarSugerido(det.querySelector('.sug-box'), p, tel);
       det.querySelector('[data-a=borrar]').addEventListener('click', function () {
         if (!confirm('¿Eliminar a ' + p.cliente + ' y su chat?')) return;
         api('pendiente?id=' + p.id, { method: 'DELETE' }).then(cargarRecontactos).catch(function (er) { alert(er.message); });
@@ -375,7 +366,35 @@
     return div;
   }
 
-  function cargarRecontactos() {
+  // Mensaje sugerido a pedido: Claude lo escribe solo cuando el vendedor lo pide
+function pintarSugerido(box, p, tel) {
+  var hay = !!p.sugerido;
+  box.innerHTML = (hay
+    ? '<p class="cli-res"><b>Mensaje sugerido</b></p><div class="sug">' + esc(p.sugerido) + '</div>' +
+      '<div class="det-acc">' + (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '?text=' + encodeURIComponent(p.sugerido) + '">Enviar por WhatsApp</a>' : '') +
+      '<button class="mini" data-a="copiar">Copiar</button></div>'
+    : '') +
+    '<div class="det-acc sug-pedir"><input class="sug-ind" placeholder="Opcional: qué quieres decirle (ej. ofrecer visita)">' +
+    '<button class="mini" data-a="sugerir">' + (hay ? 'Otro mensaje' : 'Sugerir mensaje') + '</button></div><p class="status"></p>';
+  var st = box.querySelector('.status');
+  var cp = box.querySelector('[data-a=copiar]');
+  if (cp) cp.addEventListener('click', function () {
+    (navigator.clipboard ? navigator.clipboard.writeText(p.sugerido) : Promise.reject()).then(function () {
+      cp.textContent = 'Copiado';
+      setTimeout(function () { cp.textContent = 'Copiar'; }, 1500);
+    }).catch(function () { prompt('Copia el mensaje:', p.sugerido); });
+  });
+  var bt = box.querySelector('[data-a=sugerir]');
+  bt.addEventListener('click', function () {
+    bt.disabled = true;
+    setStatus(st, 'Claude está escribiendo…');
+    api('sugerir', { method: 'POST', body: { pendiente: p.id, indicacion: box.querySelector('.sug-ind').value } })
+      .then(function (d) { p.sugerido = d.sugerido; pintarSugerido(box, p, tel); })
+      .catch(function (er) { bt.disabled = false; setStatus(st, er.message, 'err'); });
+  });
+}
+
+function cargarRecontactos() {
     var cont = $('lista-recontactos');
     var qs = 'estado=' + pEstado.value + (yo.admin ? '&vendedor=' + encodeURIComponent(pVend.value) : '');
     api('pendientes?' + qs).then(function (d) {

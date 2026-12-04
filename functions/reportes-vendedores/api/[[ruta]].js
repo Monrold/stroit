@@ -23,7 +23,7 @@
 
 import { hashPassword, ETAPAS } from '../../../lib/reportes-vendedores.js';
 import { clavesVapid, enviarPush } from '../../../lib/webpush.js';
-import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, analizar, recalcularReportes } from '../../../lib/reportes-chats.js';
+import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, analizar, sugerirMensaje, recalcularReportes } from '../../../lib/reportes-chats.js';
 
 const ETAPA = Object.fromEntries(ETAPAS.map((e) => [e.id, e]));
 const DIAS_REPORTE = 60; // los chats recalculan reportes de hasta 60 días atrás
@@ -390,8 +390,9 @@ async function subirChat(db, env, usuario, b) {
     const propuesta = ETAPA[analisis.etapa];
     // Una etapa puesta a mano se respeta, salvo que el chat ya avanzó más allá
     const aplicar = !p.etapa_fija || propuesta.orden > actual.orden;
-    const sets = ['resumen = ?1', 'interes = ?2', 'sugerido = ?3', 'analizado = ?4'];
-    const args = [texto(analisis.resumen, 400), texto(analisis.interes, 120), textoLargo(analisis.mensaje_sugerido, 600), ahora];
+    // El chat cambió: el mensaje sugerido anterior ya no aplica
+    const sets = ['resumen = ?1', 'interes = ?2', "sugerido = ''", 'analizado = ?3'];
+    const args = [texto(analisis.resumen, 400), texto(analisis.interes, 120), ahora];
     if (aplicar && propuesta.id !== p.etapa) {
       args.push(propuesta.id); sets.push(`etapa = ?${args.length}`, 'etapa_fija = 0');
     }
@@ -434,6 +435,26 @@ async function verChat(db, env, usuario, q) {
   const todos = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
   const n = Math.min(500, Math.max(1, Number(q.get('ultimos')) || 40));
   return json({ cliente: p, total: todos.length, mensajes: todos.slice(-n) });
+}
+
+// Mensaje sugerido: solo cuando el vendedor lo pide
+async function sugerir(db, env, usuario, b) {
+  if (usuario.soloLectura) return json({ error: 'solo_lectura' }, 403);
+  const { p, error } = await pendienteDe(db, usuario, b.pendiente);
+  if (error) return error;
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'sin_claude', mensaje: 'Falta conectar Claude (ANTHROPIC_API_KEY).' }, 400);
+  const mensajes = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
+  if (!mensajes.length) return json({ error: 'sin_chat', mensaje: 'Este cliente no tiene chat subido.' }, 400);
+  const vend = await db.prepare('SELECT nombre FROM usuarios WHERE id = ?1').bind(p.vendedor).first();
+  const sugerido = await sugerirMensaje(
+    env,
+    { cliente: p.cliente, vendedorNombre: vend?.nombre || p.vendedor, hoy: hoyMx(), previo: p, mensajes },
+    texto(b.indicacion, 300)
+  );
+  if (!sugerido) return json({ error: 'sin_respuesta', mensaje: 'Claude no pudo escribir el mensaje. Intenta de nuevo.' }, 502);
+  const final = textoLargo(sugerido, 600);
+  await db.prepare('UPDATE pendientes SET sugerido = ?1 WHERE id = ?2').bind(final, p.id).run();
+  return json({ sugerido: final });
 }
 
 async function borrarPendiente(db, r2, usuario, q) {
@@ -699,6 +720,7 @@ export async function onRequest({ request, env, params, data }) {
   if (ruta === 'pendiente' && metodo === 'DELETE') return borrarPendiente(db, r2, usuario, q);
   if (ruta === 'chat' && metodo === 'POST') return subirChat(db, env, usuario, await cuerpo(request));
   if (ruta === 'chat' && metodo === 'GET') return verChat(db, env, usuario, q);
+  if (ruta === 'sugerir' && metodo === 'POST') return sugerir(db, env, usuario, await cuerpo(request));
   if (ruta === 'pendiente' && metodo === 'POST') return nuevoPendiente(db, usuario, await cuerpo(request));
   if (ruta === 'pendiente' && metodo === 'PATCH') return cambiarPendiente(db, env, usuario, await cuerpo(request));
 
