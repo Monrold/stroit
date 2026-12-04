@@ -24,6 +24,7 @@
     <button role="tab" data-tab="subir" aria-selected="true">Subir chats</button>
     <button role="tab" data-tab="recontactos" aria-selected="false">Clientes</button>
     <button role="tab" data-tab="panel" aria-selected="false">Panel</button>
+    <button role="tab" data-tab="graficas" aria-selected="false">Gráficas</button>
     <button role="tab" data-tab="vendedores" aria-selected="false" class="solo-admin" hidden>Vendedores</button>
   </nav>
 </header>
@@ -107,6 +108,43 @@
       <a id="dl-reportes" href="#">Descargar reportes (CSV)</a>
       <a id="dl-pendientes" href="#">Descargar recontactos (CSV)</a>
     </div>
+  </section>
+
+  <!-- GRÁFICAS -->
+  <section class="panel ancho graficas" data-vista="graficas" hidden>
+    <div class="panel-head">
+      <h2>Efectividad</h2>
+      <div class="filtros">
+        <select id="g-anio" aria-label="Año"></select>
+        <select id="g-vendedor" class="sel-vendedor solo-admin" aria-label="Vendedor" hidden></select>
+      </div>
+    </div>
+    <div class="g-grid">
+      <article class="g-card g-oscura" id="g-overview">
+        <div class="g-card-head">
+          <h3>Clientes</h3>
+          <select id="g-agrupar" class="g-pill-sel" aria-label="Agrupar"><option value="semana">Semanal</option><option value="mes">Mensual</option></select>
+        </div>
+        <div class="g-ley" id="g-ley"></div>
+        <div class="g-plot" id="g-embudo"></div>
+        <div class="g-ejes" id="g-ejes"></div>
+        <div class="g-stats" id="g-stats"></div>
+      </article>
+      <div class="g-lado">
+        <article class="g-card g-piedra" id="g-efect">
+          <div class="g-card-head"><h3>Efectividad del mes</h3><select id="g-mes" class="g-pill-sel g-pill-claro" aria-label="Mes"></select></div>
+          <div class="g-anillo" id="g-anillo"></div>
+        </article>
+        <article class="g-card g-calida" id="g-monto">
+          <div class="g-card-head"><h3>Monto cerrado</h3></div>
+          <div id="g-monto-total"></div>
+          <div class="g-plot g-plot-bajo" id="g-monto-plot"></div>
+        </article>
+      </div>
+    </div>
+    <div id="g-vendedores" class="solo-admin" hidden></div>
+    <details class="g-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="g-tabla"></div></details>
+    <p class="hint-c"><b>Llegaron:</b> clientes cuyo primer mensaje cae en el periodo. <b>Siguieron:</b> de esos, los que continuaron la conversación hasta que se supo qué buscan (etapa Perfilado o más). <b>Cerraron:</b> de esos, los que quedaron en Vendido. <b>Efectividad:</b> cerraron entre llegaron. <b>Monto cerrado:</b> ventas según la fecha en que se cerraron. Las etapas las pone Claude en la revisión de mediodía.</p>
   </section>
 
   <!-- RECONTACTOS -->

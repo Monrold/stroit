@@ -355,6 +355,87 @@ async function aplicarAnalisis(db, p, analisis, { hoy, ahora, ultimo }) {
   return null;
 }
 
+// ---------- gráficas de efectividad ----------
+// Por cliente: cuándo llegó (primer día con mensajes), si siguió la conversación
+// (llegó a Perfilado o más) y si cerró (Vendido, con su fecha y monto).
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+async function estadisticas(db, usuario, q) {
+  const vendedor = vendedorDe(usuario, q.get('vendedor'));
+  const porMes = q.get('agrupar') === 'mes';
+  const hoy = hoyMx();
+  const anio = Number(q.get('anio')) || Number(hoy.slice(0, 4));
+
+  // Periodos: últimas 12 semanas, o los 12 meses del año elegido
+  const periodos = [];
+  if (porMes) {
+    for (let m = 1; m <= 12; m++) {
+      const id = `${anio}-${String(m).padStart(2, '0')}`;
+      periodos.push({ id, etiqueta: MESES_CORTOS[m - 1], desde: `${id}-01`, hasta: `${id}-31` });
+    }
+  } else {
+    const base = new Date(lunes(hoy) + 'T00:00:00Z');
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(base); d.setUTCDate(d.getUTCDate() - 7 * i);
+      const fin = new Date(d); fin.setUTCDate(fin.getUTCDate() + 6);
+      const id = d.toISOString().slice(0, 10);
+      periodos.push({ id, etiqueta: `${d.getUTCDate()} ${MESES_CORTOS[d.getUTCMonth()]}`, desde: id, hasta: fin.toISOString().slice(0, 10) });
+    }
+  }
+  const desde = periodos[0].desde, hasta = periodos[periodos.length - 1].hasta;
+  const clave = (f) => (porMes ? f.slice(0, 7) : lunes(f));
+
+  const args = [desde, hasta];
+  let filtro = '';
+  if (vendedor) { args.push(vendedor); filtro = `AND x.vendedor = ?${args.length}`; }
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM (
+         SELECT p.id, p.vendedor, p.etapa, p.monto,
+           COALESCE((SELECT MIN(a.fecha) FROM actividad a WHERE a.pendiente = p.id), substr(p.creado, 1, 10)) AS llegada,
+           (p.etapa IN ('perfilado','cotizado','negociacion','vendido') OR EXISTS (SELECT 1 FROM etapas_log l WHERE l.pendiente = p.id
+             AND l.etapa IN ('perfilado','cotizado','negociacion','vendido'))) AS bueno,
+           (SELECT l.fecha FROM etapas_log l WHERE l.pendiente = p.id AND l.etapa = 'vendido') AS fecha_venta,
+           substr(COALESCE(p.ultimo_mensaje, p.actualizado), 1, 10) AS ultimo
+         FROM pendientes p
+       ) x WHERE ((x.llegada BETWEEN ?1 AND ?2) OR (x.etapa = 'vendido' AND COALESCE(x.fecha_venta, x.ultimo) BETWEEN ?1 AND ?2)) ${filtro}`
+    )
+    .bind(...args)
+    .all();
+
+  const filas = Object.fromEntries(periodos.map((p) => [p.id, { ...p, llegaron: 0, siguieron: 0, cerraron: 0, ventas: 0, monto: 0 }]));
+  const tot = { llegaron: 0, siguieron: 0, cerraron: 0, ventas: 0, monto: 0 };
+  const porV = {};
+  const deV = (v) => (porV[v] ||= { vendedor: v, llegaron: 0, siguieron: 0, cerraron: 0, ventas: 0, monto: 0 });
+  for (const r of results) {
+    // Embudo por fecha de llegada: de los que llegaron en ese periodo, cuántos siguieron y cuántos cerraron
+    if (r.llegada >= desde && r.llegada <= hasta) {
+      const f = filas[clave(r.llegada)];
+      if (f) {
+        const v = deV(r.vendedor);
+        f.llegaron++; tot.llegaron++; v.llegaron++;
+        if (r.bueno) { f.siguieron++; tot.siguieron++; v.siguieron++; }
+        if (r.etapa === 'vendido') { f.cerraron++; tot.cerraron++; v.cerraron++; }
+      }
+    }
+    // Montos por fecha de venta
+    if (r.etapa === 'vendido') {
+      const fv = r.fecha_venta || r.ultimo;
+      const f = fv >= desde && fv <= hasta && filas[clave(fv)];
+      if (f) {
+        const m = Number(r.monto) || 0, v = deV(r.vendedor);
+        f.ventas++; f.monto += m; tot.ventas++; tot.monto += m; v.ventas++; v.monto += m;
+      }
+    }
+  }
+  let porVendedor = [];
+  if (usuario.admin && !vendedor) {
+    const { results: us } = await db.prepare('SELECT id, nombre FROM usuarios ORDER BY nombre').all();
+    porVendedor = us.filter((u) => porV[u.id]).map((u) => ({ ...porV[u.id], nombre: u.nombre }));
+  }
+  return json({ agrupar: porMes ? 'mes' : 'semana', anio, desde, hasta, totales: tot, porVendedor, periodos: periodos.map((p) => filas[p.id]) });
+}
+
 // ---------- rondas programadas (Claude con el plan de Luis) ----------
 
 // Lo que falta: chats con mensajes nuevos sin analizar y mensajes sugeridos pedidos
@@ -778,6 +859,7 @@ export async function onRequest({ request, env, params, data }) {
     return json(out);
   }
   if (ruta === 'reportes' && metodo === 'GET') return listarReportes(db, usuario, q);
+  if (ruta === 'estadisticas' && metodo === 'GET') return estadisticas(db, usuario, q);
   if (ruta === 'reporte' && metodo === 'GET') return leerReporte(db, usuario, q);
   if (ruta === 'reporte' && metodo === 'PUT') return guardarReporte(db, usuario, await cuerpo(request));
   if (ruta === 'reporte' && metodo === 'DELETE') return borrarReporte(db, usuario, q);
