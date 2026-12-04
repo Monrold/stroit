@@ -43,7 +43,7 @@
       <li>Toca el nombre del cliente → <b>Exportar chat</b> → <b>Sin archivos</b>, y guárdalo en tu carpeta del día (por ejemplo, <i>Chats 2026-12-04</i>).</li>
       <li>Aquí elige todos los archivos de esa carpeta (o la carpeta completa en la compu) y listo.</li>
     </ol>
-    <p class="hint-c">No importa si el chat ya lo habías subido: se junta con lo anterior y solo se toma lo nuevo. Claude lee los chats nuevos todos los días a mediodía y pone la etapa, el resumen y la fecha de recontacto. Si quieres ayuda para responder, abre el cliente y pide un mensaje sugerido.</p>
+    <p class="hint-c">No importa si el chat ya lo habías subido: se junta con lo anterior y solo se toma lo nuevo. Claude lee los chats nuevos tres veces al día (11:47 am, 4:47 pm y 8:47 pm, de lunes a sábado) y pone la etapa, el resumen y la fecha de recontacto. Si quieres ayuda para responder, abre el cliente y pide un mensaje sugerido.</p>
     <form id="form-subir" autocomplete="off">
       <label class="solo-admin" hidden>Vendedor<select name="vendedor" class="sel-vendedor"></select></label>
       <div class="subir-btns">
@@ -144,7 +144,7 @@
     </div>
     <div id="g-vendedores" class="solo-admin" hidden></div>
     <details class="g-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="g-tabla"></div></details>
-    <p class="hint-c"><b>Llegaron:</b> clientes cuyo primer mensaje cae en el periodo. <b>Siguieron:</b> de esos, los que continuaron la conversación hasta que se supo qué buscan (etapa Perfilado o más). <b>Cerraron:</b> de esos, los que quedaron en Vendido. <b>Efectividad:</b> cerraron entre llegaron. <b>Monto cerrado:</b> ventas según la fecha en que se cerraron. Las etapas las pone Claude en la revisión de mediodía.</p>
+    <p class="hint-c"><b>Llegaron:</b> clientes cuyo primer mensaje cae en el periodo. <b>Siguieron:</b> de esos, los que continuaron la conversación hasta que se supo qué buscan (etapa Perfilado o más). <b>Cerraron:</b> de esos, los que quedaron en Vendido. <b>Efectividad:</b> cerraron entre llegaron. <b>Monto cerrado:</b> ventas según la fecha en que se cerraron. Las etapas las pone Claude en sus revisiones del día.</p>
   </section>
 
   <!-- RECONTACTOS -->
@@ -220,5 +220,10 @@
 
 <script src="assets/chats.js"></script>
 <script src="assets/app.js"></script>
+<dialog id="conversacion" class="conv">
+  <div class="conv-head"><div><h3 id="conv-titulo"></h3><p class="l-sub" id="conv-sub"></p></div><button type="button" class="mini" id="conv-cerrar">Cerrar</button></div>
+  <p class="conv-resumen" id="conv-resumen" hidden></p>
+  <div class="chat conv-chat" id="conv-chat"></div>
+</dialog>
 </body>
 </html>

@@ -621,7 +621,7 @@ async function verChat(db, env, usuario, q) {
   const { p, error } = await pendienteDe(db, usuario, q.get('pendiente'));
   if (error) return error;
   const todos = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
-  const n = Math.min(500, Math.max(1, Number(q.get('ultimos')) || 40));
+  const n = Math.min(5000, Math.max(1, Number(q.get('ultimos')) || 40));
   return json({ cliente: p, total: todos.length, mensajes: todos.slice(-n) });
 }
 
