@@ -875,7 +875,9 @@ function cargarRecontactos() {
       btn.addEventListener('click', function () {
         btn.disabled = true;
         api('push-prueba', { method: 'POST', body: { recontactos: true } }).then(function (d) {
-          txt.textContent = d.enviados ? 'Enviado. Te debe llegar en unos segundos: ' + d.aviso.body : 'No se pudo enviar a este dispositivo. Desactiva y vuelve a activar los avisos.';
+          txt.textContent = !d.enviados ? 'No se pudo enviar a este dispositivo. Desactiva y vuelve a activar los avisos.'
+            : d.ejemplo ? 'Hoy no hay recontactos, así que te mandé un ejemplo con nombres inventados. Llega en unos segundos.'
+            : 'Enviado con tus recontactos de hoy. Llega en unos segundos.';
         }).catch(function (er) { txt.textContent = er.message; }).then(function () { btn.disabled = false; });
       });
     }

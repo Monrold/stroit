@@ -706,8 +706,8 @@ async function avisar(db, claves, usuarioId, datos) {
   return enviados;
 }
 
-function listaNombres(nombres) {
-  const n = nombres.slice(0, 3);
+function listaNombres(nombres, max = 3) {
+  const n = nombres.slice(0, max);
   const resto = nombres.length - n.length;
   return n.join(', ') + (resto > 0 ? ` y ${resto} más` : '');
 }
@@ -722,33 +722,43 @@ async function avisoVendedor(db, v, hoy, ayer) {
     .bind(v.id, hoy)
     .all();
   const subio = !!(await db.prepare('SELECT 1 FROM actividad WHERE vendedor = ?1 AND fecha = ?2 LIMIT 1').bind(v.id, ayer).first());
-  const partes = [];
-  if (pend.length) partes.push(`Tienes ${pend.length} recontacto${pend.length === 1 ? '' : 's'} hoy: ${listaNombres(pend.map((p) => p.cliente))}.`);
-  if (!subio) partes.push('No olvides subir tus chats de ayer.');
+  return { pendientes: pend.length, nombres: pend.map((p) => p.cliente), subio, mensaje: mensajeVendedor(v.nombre, pend.map((p) => p.cliente), subio) };
+}
+
+function mensajeVendedor(nombre, clientes, subio) {
+  const n = clientes.length;
+  const lineas = [];
+  if (n) lineas.push(listaNombres(clientes, 5));
+  if (!subio) lineas.push('No olvides subir tus chats de ayer.');
   return {
-    pendientes: pend.length,
-    subio,
-    mensaje: {
-      title: pend.length ? 'Recontactos de hoy' : 'Sube tus chats',
-      body: partes.join(' ') || 'Hoy no tienes recontactos pendientes.',
-      url: '/reportes-vendedores/#' + (pend.length ? 'recontactos' : 'subir'),
-    },
+    title: n ? `${nombre}, tienes ${n} recontacto${n === 1 ? '' : 's'} hoy` : 'Sube tus chats',
+    body: lineas.join('\n') || 'Hoy no tienes recontactos pendientes.',
+    url: '/reportes-vendedores/#' + (n ? 'recontactos' : 'subir'),
+  };
+}
+
+// Resumen para Luis: una línea por vendedor con sus clientes
+function mensajeAdmin(filas, sinChats) {
+  const total = filas.reduce((t, f) => t + f.nombres.length, 0);
+  const lineas = filas.filter((f) => f.nombres.length).map((f) => `${f.nombre} (${f.nombres.length}): ${listaNombres(f.nombres, 4)}`);
+  if (sinChats.length) lineas.push(`Sin chats de ayer: ${sinChats.join(', ')}`);
+  return {
+    title: total ? `Recontactos de hoy: ${total}` : 'Vendedores hoy',
+    body: lineas.join('\n') || 'Nadie tiene recontactos para hoy.',
+    url: '/reportes-vendedores/#recontactos',
   };
 }
 
 async function avisoAdmin(db, hoy, ayer) {
   const { results: vendedores } = await db.prepare('SELECT id, nombre FROM usuarios WHERE activo = 1 AND pass_hash IS NOT NULL ORDER BY nombre').all();
-  const resumen = [], sinChats = [], porVendedor = [];
+  const porVendedor = [], filas = [], sinChats = [];
   for (const v of vendedores) {
     const a = await avisoVendedor(db, v, hoy, ayer);
     porVendedor.push({ v, a });
+    filas.push({ nombre: v.nombre, nombres: a.nombres });
     if (!a.subio) sinChats.push(v.nombre);
-    if (a.pendientes) resumen.push(`${v.nombre} ${a.pendientes}`);
   }
-  const body =
-    (resumen.length ? `Recontactos hoy: ${resumen.join(', ')}.` : 'Nadie tiene recontactos para hoy.') +
-    (sinChats.length ? ` Sin chats de ayer: ${sinChats.join(', ')}.` : '');
-  return { porVendedor, mensaje: { title: 'Vendedores hoy', body, url: '/reportes-vendedores/#recontactos' } };
+  return { porVendedor, total: filas.reduce((t, f) => t + f.nombres.length, 0), mensaje: mensajeAdmin(filas, sinChats) };
 }
 
 async function notificar(db) {
@@ -769,9 +779,14 @@ async function notificar(db) {
 async function probarAviso(db, usuario) {
   const hoy = hoyMx();
   const ayer = diaAnterior(hoy);
-  const m = usuario.admin ? (await avisoAdmin(db, hoy, ayer)).mensaje : (await avisoVendedor(db, usuario, hoy, ayer)).mensaje;
-  const n = await avisar(db, await clavesVapid(db), usuario.id, { ...m, title: m.title + ' (prueba)' });
-  return json({ ok: true, enviados: n, aviso: m });
+  const a = usuario.admin ? await avisoAdmin(db, hoy, ayer) : await avisoVendedor(db, usuario, hoy, ayer);
+  const hay = usuario.admin ? a.total > 0 : a.pendientes > 0;
+  // Si hoy no hay recontactos, manda un ejemplo con nombres inventados para ver cómo se ve
+  const m = hay ? a.mensaje
+    : usuario.admin ? mensajeAdmin([{ nombre: 'Raquel', nombres: ['Ana López', 'Juan Pérez'] }, { nombre: 'Paola', nombres: ['Carlos Ruiz'] }], [])
+    : mensajeVendedor(usuario.nombre, ['Ana López', 'Juan Pérez'], true);
+  const n = await avisar(db, await clavesVapid(db), usuario.id, { ...m, title: (hay ? 'Prueba · ' : 'Ejemplo · ') + m.title });
+  return json({ ok: true, enviados: n, ejemplo: !hay, aviso: m });
 }
 
 // Mensaje corto para avisar a cada vendedor de sus recontactos de hoy y atrasados (sin asteriscos)
