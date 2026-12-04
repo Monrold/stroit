@@ -23,7 +23,7 @@
 
 import { hashPassword, ETAPAS } from '../../../lib/reportes-vendedores.js';
 import { clavesVapid, enviarPush } from '../../../lib/webpush.js';
-import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, sugerirMensaje, transcripcion, recalcularReportes } from '../../../lib/reportes-chats.js';
+import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, huella, sugerirMensaje, transcripcion, recalcularReportes } from '../../../lib/reportes-chats.js';
 
 const ETAPA = Object.fromEntries(ETAPAS.map((e) => [e.id, e]));
 const DIAS_REPORTE = 60; // los chats recalculan reportes de hasta 60 días atrás
@@ -524,10 +524,29 @@ async function subirChat(db, env, usuario, b) {
 
   const ahora = new Date().toISOString();
   const hoy = hoyMx();
+  const tel = /^\+?\d[\d\s-]{7,}$/.test(nombre) ? telefono(nombre) : '';
+  const huellaNueva = await huella(entrantes);
+  // El mismo cliente: por nombre del chat; si no, por cómo empieza la conversación
+  // (cambió el nombre del contacto); si no, por teléfono cuando el chat se llama con el número
   let p = await db.prepare('SELECT * FROM pendientes WHERE vendedor = ?1 AND chat_nombre = ?2').bind(vendedor, clave).first();
+  let renombrado = false;
+  if (!p && huellaNueva) {
+    p = await db.prepare('SELECT * FROM pendientes WHERE vendedor = ?1 AND huella = ?2 ORDER BY id LIMIT 1').bind(vendedor, huellaNueva).first();
+    renombrado = !!p;
+  }
+  if (!p && tel.replace(/\D/g, '').length >= 8) {
+    p = await db.prepare("SELECT * FROM pendientes WHERE vendedor = ?1 AND telefono = ?2 ORDER BY id LIMIT 1").bind(vendedor, tel).first();
+    renombrado = !!p;
+  }
+  if (p && renombrado) {
+    // Se queda con el nombre nuevo (suele ser el bueno: de número a nombre) y guarda el teléfono si lo trae
+    const nombreVisible = /^\+?\d[\d\s-]{7,}$/.test(nombre) && !/^\+?\d[\d\s-]{7,}$/.test(p.cliente) ? p.cliente : nombre;
+    await db.prepare("UPDATE pendientes SET chat_nombre = ?1, cliente = ?2, telefono = CASE WHEN COALESCE(telefono, '') = '' THEN ?3 ELSE telefono END WHERE id = ?4")
+      .bind(clave, nombreVisible, tel, p.id).run();
+    p = { ...p, chat_nombre: clave, cliente: nombreVisible, telefono: p.telefono || tel };
+  }
   let creado = false;
   if (!p) {
-    const tel = /^\+?\d[\d\s-]{7,}$/.test(nombre) ? telefono(nombre) : '';
     p = await db
       .prepare("INSERT INTO pendientes (vendedor, cliente, telefono, fecha, nota, estado, etapa, chat_nombre, creado, actualizado) VALUES (?1, ?2, ?3, ?4, '', 'pendiente', 'nuevo', ?5, ?6, ?6) RETURNING *")
       .bind(vendedor, nombre, tel, hoy, clave, ahora)
@@ -537,6 +556,8 @@ async function subirChat(db, env, usuario, b) {
 
   const previos = await leerChat(r2, vendedor, p.id);
   const { todos, nuevos } = juntar(previos, entrantes);
+  const huellaChat = await huella(todos);
+  if (huellaChat && huellaChat !== p.huella) await db.prepare('UPDATE pendientes SET huella = ?1 WHERE id = ?2').bind(huellaChat, p.id).run();
   if (nuevos.length) await guardarChat(r2, vendedor, p.id, todos);
 
   // Actividad por día de los mensajes nuevos
@@ -577,7 +598,7 @@ async function subirChat(db, env, usuario, b) {
   await recalcularReportes(db, vendedor, [...fechasAfectadas].filter((f) => f >= desde && f <= hoy), lunes);
 
   const final = await db.prepare('SELECT * FROM pendientes WHERE id = ?1').bind(p.id).first();
-  return json({ cliente: final, creado, nuevos: nuevos.length, total: todos.length, analizado: false, claude: !!env.ANTHROPIC_API_KEY });
+  return json({ cliente: final, creado, renombrado, nuevos: nuevos.length, total: todos.length, analizado: false, claude: !!env.ANTHROPIC_API_KEY });
 }
 
 async function verChat(db, env, usuario, q) {

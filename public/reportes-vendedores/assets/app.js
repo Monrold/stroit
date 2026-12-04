@@ -690,7 +690,7 @@ function cargarRecontactos() {
         api('chat', { method: 'POST', body: { vendedor: vendedor, nombre: c.nombre, mensajes: c.mensajes } }).then(function (d) {
           ok++;
           var p = d.cliente;
-          sub.innerHTML = '<span class="ok">' + (d.creado ? 'Cliente nuevo' : d.nuevos ? d.nuevos + ' mensajes nuevos' : 'Sin mensajes nuevos') + '</span>' +
+          sub.innerHTML = '<span class="ok">' + (d.creado ? 'Cliente nuevo' : (d.renombrado ? 'Ya existía con otro nombre · ' : '') + (d.nuevos ? d.nuevos + ' mensajes nuevos' : 'Sin mensajes nuevos')) + '</span>' +
             ' · <span class="etq etq-' + esc(p.etapa) + '">' + esc(etapa(p.etapa).nombre) + '</span>' +
             (p.estado === 'pendiente' ? ' · recontactar ' + esc(corta(p.fecha)) : '') +
             (p.resumen ? '<br>' + esc(p.resumen) : '');
