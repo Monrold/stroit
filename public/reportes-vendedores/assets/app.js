@@ -260,100 +260,139 @@
   [fAnio, fMes, fVend].forEach(function (s) { s.addEventListener('change', cargarPanel); });
 
   // ---------- gráficas de efectividad ----------
-  var gAgrupar = $('g-agrupar'), gAnio = $('g-anio'), gVend = $('g-vendedor');
-  // Embudo ordinal: un solo tono, de claro (llegaron) a oscuro (cerraron)
+  var gAgrupar = $('g-agrupar'), gAnio = $('g-anio'), gVend = $('g-vendedor'), gMes = $('g-mes');
+  // Embudo ordinal en tonos piedra sobre la tarjeta negra: oscuro (llegaron) → claro (cerraron)
   var SERIES = [
-    { key: 'llegaron', nombre: 'Llegaron', color: '#84b9f3' },
-    { key: 'siguieron', nombre: 'Siguieron', color: '#2370cd' },
-    { key: 'cerraron', nombre: 'Cerraron', color: '#0e3d7e' }
+    { key: 'llegaron', nombre: 'Llegaron', color: '#6e675c' },
+    { key: 'siguieron', nombre: 'Siguieron', color: '#a8977a' },
+    { key: 'cerraron', nombre: 'Cerraron', color: '#ece6da' }
   ];
-  var tip = null;
-  function tooltip(html, ev) {
-    if (!tip) { tip = document.createElement('div'); tip.className = 'g-tip'; document.body.appendChild(tip); }
-    if (!html) { tip.hidden = true; return; }
-    tip.innerHTML = html; tip.hidden = false;
-    var x = ev.clientX + 14, y = ev.clientY + 14;
-    var w = tip.offsetWidth, h = tip.offsetHeight;
-    if (x + w > window.innerWidth - 8) x = ev.clientX - w - 14;
-    if (y + h > window.innerHeight - 8) y = ev.clientY - h - 14;
-    tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.max(8, y) + 'px';
-  }
-  function escala(max) {
-    if (max <= 0) return { max: 1, pasos: [0, 1] };
-    var crudo = max / 4, mag = Math.pow(10, Math.floor(Math.log10(crudo)));
-    var paso = [1, 2, 2.5, 5, 10].map(function (m) { return m * mag; }).filter(function (p) { return p >= crudo; })[0];
-    paso = Math.max(paso, max < 4 ? 1 : paso);
-    var top = Math.ceil(max / paso) * paso, pasos = [];
-    for (var v = 0; v <= top + 1e-9; v += paso) pasos.push(v);
-    return { max: top, pasos: pasos };
-  }
+  var MESES_C = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  var gDatos = null, gMeses = null, gSel = -1;
+
   function corto(n) {
-    if (n >= 1e6) return (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + ' M';
+    if (n >= 1e6) return (Math.round(n / 1e5) / 10) + ' M';
     if (n >= 1e3) return Math.round(n / 1e3) + ' mil';
-    return String(Math.round(n * 10) / 10);
+    return String(Math.round(n));
   }
-  // Barras agrupadas (o de una serie) con eje y, cuadrícula tenue y hover por periodo
-  function graficaBarras(cont, titulo, periodos, series, fmtEje, tipFila) {
-    var W = Math.max(300, cont.clientWidth || 600), H = 230;
-    var izq = 48, der = 8, arr = 10, abj = 26;
-    var max = 0;
+  // Curva suave que no se pasa de los puntos (monótona, Fritsch-Carlson)
+  function curva(pts) {
+    var n = pts.length;
+    if (n < 2) return n ? 'M' + pts[0][0] + ',' + pts[0][1] : '';
+    var d = [], m = [];
+    for (var i = 0; i < n - 1; i++) d.push((pts[i + 1][1] - pts[i][1]) / (pts[i + 1][0] - pts[i][0]));
+    m[0] = d[0]; m[n - 1] = d[n - 2];
+    for (i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (i = 0; i < n - 1; i++) {
+      if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+      var a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+      if (h > 9) { var t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+    }
+    var path = 'M' + pts[0][0] + ',' + pts[0][1];
+    for (i = 0; i < n - 1; i++) {
+      var dx = (pts[i + 1][0] - pts[i][0]) / 3;
+      path += 'C' + (pts[i][0] + dx) + ',' + (pts[i][1] + m[i] * dx) + ' ' + (pts[i + 1][0] - dx) + ',' + (pts[i + 1][1] - m[i + 1] * dx) + ' ' + pts[i + 1][0] + ',' + pts[i + 1][1];
+    }
+    return path;
+  }
+  // Líneas suaves con área tenue, columna resaltada en el periodo elegido y globo con el valor
+  function graficaCurvas(cont, periodos, series, opts) {
+    var W = Math.max(280, cont.clientWidth || 600), H = opts.alto || 200;
+    var arr = 34, abj = 6, lado = 22;
+    var max = 1;
     periodos.forEach(function (p) { series.forEach(function (s) { max = Math.max(max, p[s.key]); }); });
-    var e = escala(max), anchoG = (W - izq - der) / periodos.length;
-    var gap = 2, nb = series.length;
-    var bw = Math.max(3, Math.min(22, (anchoG * 0.72 - gap * (nb - 1)) / nb));
-    var y = function (v) { return arr + (H - arr - abj) * (1 - v / e.max); };
-    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img" aria-label="' + esc(titulo) + '">';
-    e.pasos.forEach(function (v) {
-      svg += '<line x1="' + izq + '" x2="' + (W - der) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="g-grid' + (v === 0 ? ' g-base' : '') + '"/>' +
-        '<text x="' + (izq - 6) + '" y="' + (y(v) + 4) + '" class="g-eje" text-anchor="end">' + fmtEje(v) + '</text>';
+    max *= 1.08;
+    var paso = (W - 2 * lado) / Math.max(1, periodos.length - 1);
+    var X = function (i) { return lado + i * paso; };
+    var Y = function (v) { return arr + (H - arr - abj) * (1 - v / max); };
+    var id = cont.id;
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img" aria-label="' + esc(opts.titulo) + '"><defs>';
+    series.forEach(function (s, k) {
+      svg += '<linearGradient id="' + id + 'g' + k + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + s.color + '" stop-opacity="' + (opts.area || 0.22) + '"/><stop offset="1" stop-color="' + s.color + '" stop-opacity="0"/></linearGradient>';
     });
-    var cada = Math.ceil(periodos.length / Math.floor((W - izq) / 46));
-    periodos.forEach(function (p, i) {
-      var x0 = izq + i * anchoG, xg = x0 + (anchoG - (bw * nb + gap * (nb - 1))) / 2;
-      series.forEach(function (s, k) {
-        var v = p[s.key];
-        if (!v) return;
-        var h = Math.max(1, y(0) - y(v)), x = xg + k * (bw + gap), r = Math.min(4, bw / 2, h);
-        // Barra con esquinas redondeadas solo arriba, pegada a la base
-        svg += '<path fill="' + s.color + '" d="M' + x + ',' + y(0) + 'V' + (y(0) - h + r) + 'Q' + x + ',' + (y(0) - h) + ' ' + (x + r) + ',' + (y(0) - h) +
-          'H' + (x + bw - r) + 'Q' + (x + bw) + ',' + (y(0) - h) + ' ' + (x + bw) + ',' + (y(0) - h + r) + 'V' + y(0) + 'Z"/>';
+    svg += '</defs>';
+    if (gSel >= 0 && gSel < periodos.length) {
+      var cw = Math.min(44, paso * 0.8);
+      svg += '<rect x="' + (X(gSel) - cw / 2) + '" y="' + (arr - 8) + '" width="' + cw + '" height="' + (H - arr + 8) + '" rx="12" class="g-col"/>';
+    }
+    series.forEach(function (s, k) {
+      var pts = periodos.map(function (p, i) { return [X(i), Y(p[s.key])]; });
+      var linea = curva(pts);
+      if (k === 0 || series.length === 1) svg += '<path d="' + linea + 'L' + X(periodos.length - 1) + ',' + H + 'L' + X(0) + ',' + H + 'Z" fill="url(#' + id + 'g' + k + ')"/>';
+      svg += '<path d="' + linea + '" fill="none" stroke="' + s.color + '" stroke-width="2.5" stroke-linecap="round"/>';
+    });
+    if (gSel >= 0 && gSel < periodos.length) {
+      var p = periodos[gSel], s0 = series[opts.principal || 0], cy = Y(p[s0.key]);
+      series.forEach(function (s) {
+        svg += '<circle cx="' + X(gSel) + '" cy="' + Y(p[s.key]) + '" r="5" fill="' + s.color + '" stroke="' + (opts.anillo || '#191919') + '" stroke-width="2.5"/>';
       });
-      if (i % cada === 0) svg += '<text x="' + (x0 + anchoG / 2) + '" y="' + (H - 8) + '" class="g-eje" text-anchor="middle">' + esc(p.etiqueta) + '</text>';
-      svg += '<rect class="g-hit" data-i="' + i + '" x="' + x0 + '" y="' + arr + '" width="' + anchoG + '" height="' + (H - arr - abj) + '"/>';
+      var txt = opts.globo(p), bw = Math.max(54, txt.length * 7.5 + 18), bx = Math.min(W - bw - 2, Math.max(2, X(gSel) + 12)), by = Math.max(2, cy - 40);
+      if (X(gSel) + 12 + bw > W) bx = X(gSel) - 12 - bw;
+      svg += '<g class="g-globo"><rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="26" rx="8"/><text x="' + (bx + bw / 2) + '" y="' + (by + 17) + '" text-anchor="middle">' + esc(txt) + '</text></g>';
+    }
+    periodos.forEach(function (p, i) {
+      svg += '<rect class="g-hit" data-i="' + i + '" x="' + (X(i) - paso / 2) + '" y="0" width="' + paso + '" height="' + H + '"/>';
     });
     svg += '</svg>';
-    var leyenda = series.length > 1
-      ? '<div class="g-ley">' + series.map(function (s) { return '<span><i style="background:' + s.color + '"></i>' + esc(s.nombre) + '</span>'; }).join('') + '</div>'
-      : '';
-    cont.innerHTML = '<h3>' + esc(titulo) + '</h3>' + leyenda + svg;
+    cont.innerHTML = svg;
     cont.querySelectorAll('.g-hit').forEach(function (r) {
-      var p = periodos[Number(r.dataset.i)];
-      r.addEventListener('mousemove', function (ev) { r.classList.add('on'); tooltip(tipFila(p), ev); });
-      r.addEventListener('mouseleave', function () { r.classList.remove('on'); tooltip(null); });
-      r.addEventListener('click', function (ev) { tooltip(tipFila(p), ev); });
+      var elegir = function () { var i = Number(r.dataset.i); if (i !== gSel) { gSel = i; pintarGraficas(); } };
+      r.addEventListener('mouseenter', elegir);
+      r.addEventListener('click', elegir);
     });
   }
-  function tipEmbudo(p) {
-    return '<b>' + esc(p.etiquetaLarga) + '</b>' + SERIES.map(function (s) {
-      return '<div><i style="background:' + s.color + '"></i>' + s.nombre + '<span>' + num(p[s.key]) + '</span></div>';
-    }).join('') + '<div class="g-tip-pie">Efectividad<span>' + pct(p.cerraron, p.llegaron) + '</span></div>';
+  function anillo(p) {
+    var r = 70, c = 2 * Math.PI * r, v = p && p.llegaron ? p.cerraron / p.llegaron : 0;
+    var titulo = p ? MESES[Number(p.id.slice(5, 7)) - 1] + ' ' + p.id.slice(0, 4) : '';
+    return '<svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="Efectividad ' + Math.round(v * 100) + '%">' +
+      '<circle cx="90" cy="90" r="' + r + '" fill="none" stroke="rgba(0,0,0,.1)" stroke-width="14"/>' +
+      (v > 0 ? '<circle cx="90" cy="90" r="' + r + '" fill="none" stroke="#111" stroke-width="14" stroke-linecap="round" transform="rotate(-90 90 90)" ' +
+      'stroke-dasharray="' + (v * c) + ' ' + c + '" class="g-arco"/>' : '') +
+      '<text x="90" y="98" text-anchor="middle" class="g-pct">' + (p && p.llegaron ? Math.round(v * 100) + '%' : '–') + '</text></svg>' +
+      '<p class="g-anillo-pie">' + esc(titulo) + '<br><b>' + num(p ? p.cerraron : 0) + '</b> cerraron de <b>' + num(p ? p.llegaron : 0) + '</b> que llegaron</p>';
   }
-  var ultimoG = null;
-  function pintarGraficas(d) {
-    ultimoG = d;
-    var t = d.totales, porMes = d.agrupar === 'mes';
-    d.periodos.forEach(function (p) {
+  function pintarGraficas() {
+    var d = gDatos;
+    if (!d) return;
+    var porMes = d.agrupar === 'mes';
+    var ps = d.periodos;
+    ps.forEach(function (p) {
       p.etiquetaLarga = porMes ? MESES[Number(p.id.slice(5, 7)) - 1] + ' ' + p.id.slice(0, 4) : 'Semana del ' + p.etiqueta;
-      p.efect = p.llegaron ? Math.round((p.cerraron / p.llegaron) * 1000) / 10 : 0;
-      p.seguir = p.llegaron ? Math.round((p.siguieron / p.llegaron) * 1000) / 10 : 0;
+      p.corta = porMes ? MESES_C[Number(p.id.slice(5, 7)) - 1] : p.etiqueta;
     });
-    $('g-rango').textContent = porMes ? 'Año ' + d.anio + ', por mes.' : 'Últimas 12 semanas (lunes a domingo).';
-    $('g-kpis').innerHTML =
-      kpi(num(t.llegaron), 'Llegaron') +
-      kpi(num(t.siguieron) + ' <small>' + pct(t.siguieron, t.llegaron) + '</small>', 'Siguieron') +
-      kpi(num(t.cerraron), 'Cerraron') +
-      kpi(pct(t.cerraron, t.llegaron), 'Efectividad') +
-      kpi(dinero(t.monto), 'Monto cerrado', 'monto');
+    if (gSel < 0 || gSel >= ps.length) gSel = ps.length - 1;
+    var sel = ps[gSel];
+
+    $('g-ley').innerHTML = SERIES.map(function (s) { return '<span><i style="background:' + s.color + '"></i>' + s.nombre + '</span>'; }).join('');
+    graficaCurvas($('g-embudo'), ps, SERIES, { titulo: 'Clientes que llegaron, siguieron y cerraron', alto: window.innerWidth > 820 ? 300 : 210,
+      globo: function (p) { return num(p.llegaron) + ' llegaron'; } });
+    // Etiquetas alineadas con cada punto; en pantallas chicas se salta algunas, pero la elegida siempre se ve
+    var anchoP = $('g-embudo').clientWidth || 600, lado = 22;
+    var cada = Math.max(1, Math.ceil(ps.length / Math.max(1, Math.floor(anchoP / 50))));
+    $('g-ejes').innerHTML = ps.map(function (p, i) {
+      var visible = i === gSel || (i % cada === 0 && Math.abs(i - gSel) >= cada);
+      var x = lado + i * (anchoP - 2 * lado) / Math.max(1, ps.length - 1);
+      return '<button type="button" data-i="' + i + '" class="' + (i === gSel ? 'on' : '') + '" style="left:' + x + 'px' + (visible ? '' : ';visibility:hidden') + '">' + esc(p.corta) + '</button>';
+    }).join('');
+    $('g-ejes').querySelectorAll('button').forEach(function (b) { b.addEventListener('click', function () { gSel = Number(b.dataset.i); pintarGraficas(); }); });
+    $('g-stats').innerHTML =
+      '<div><span>Llegaron</span><b>' + num(sel.llegaron) + '</b><small>' + esc(sel.etiquetaLarga) + '</small></div>' +
+      '<div class="g-stat-centro"><span>Siguieron</span><b>' + num(sel.siguieron) + '</b><small>' + pct(sel.siguieron, sel.llegaron) + ' de los que llegaron</small></div>' +
+      '<div><span>Cerraron</span><b>' + num(sel.cerraron) + '</b><small>' + pct(sel.cerraron, sel.llegaron) + ' efectividad</small></div>';
+
+    // Monto: área suave dorada sobre tarjeta clara
+    var totalMonto = ps.reduce(function (t, p) { return t + p.monto; }, 0);
+    $('g-monto-total').innerHTML = '<div class="g-grande">' + dinero(sel.monto) + '</div><div class="g-sub">' + esc(sel.etiquetaLarga) + ' · ' + pl(sel.ventas, 'venta', 'ventas') +
+      '</div><div class="g-sub">' + (porMes ? 'Año' : '12 semanas') + ': ' + dinero(totalMonto) + '</div>';
+    graficaCurvas($('g-monto-plot'), ps, [{ key: 'monto', nombre: 'Monto', color: '#8a7550' }], { titulo: 'Monto cerrado', alto: 110, area: 0.35, anillo: '#f1ede7',
+      globo: function (p) { return '$' + corto(p.monto); } });
+
+    // Efectividad por mes (anillo)
+    if (gMeses) {
+      var mesSel = Number(gMes.value) || 1;
+      anilloMes(gMeses.periodos[mesSel - 1]);
+    }
+
     if (yo.admin) {
       $('g-vendedores').innerHTML = d.porVendedor && d.porVendedor.length
         ? '<h3>Por vendedor</h3><div class="tabla-scroll"><table><thead><tr><th>Vendedor</th><th>Llegaron</th><th>Siguieron</th><th>Cerraron</th><th>Efectividad</th><th>Monto cerrado</th></tr></thead><tbody>' +
@@ -363,33 +402,39 @@
           }).join('') + '</tbody></table></div>'
         : '';
     }
-    graficaBarras($('g-embudo'), 'Clientes que llegaron, siguieron y cerraron', d.periodos, SERIES, corto, tipEmbudo);
-    graficaBarras($('g-efect'), 'Efectividad (% de los que llegaron que cerraron)', d.periodos, [{ key: 'efect', nombre: 'Efectividad', color: '#2370cd' }],
-      function (v) { return corto(v) + '%'; },
-      function (p) { return '<b>' + esc(p.etiquetaLarga) + '</b><div>Efectividad<span>' + pct(p.cerraron, p.llegaron) + '</span></div><div>Siguieron<span>' + pct(p.siguieron, p.llegaron) + '</span></div><div class="g-tip-pie">' + num(p.cerraron) + ' de ' + num(p.llegaron) + '</div>'; });
-    graficaBarras($('g-monto'), 'Monto cerrado', d.periodos, [{ key: 'monto', nombre: 'Monto', color: '#257de0' }],
-      function (v) { return '$' + corto(v); },
-      function (p) { return '<b>' + esc(p.etiquetaLarga) + '</b><div>Monto<span>' + dinero(p.monto) + '</span></div><div>Ventas<span>' + num(p.ventas) + '</span></div>'; });
     $('g-tabla').innerHTML = '<table><thead><tr><th>' + (porMes ? 'Mes' : 'Semana') + '</th><th>Llegaron</th><th>Siguieron</th><th>Cerraron</th><th>Efectividad</th><th>Ventas</th><th>Monto</th></tr></thead><tbody>' +
-      d.periodos.map(function (p) {
+      ps.map(function (p) {
         return '<tr><td>' + esc(p.etiquetaLarga) + '</td><td>' + num(p.llegaron) + '</td><td>' + num(p.siguieron) + ' (' + pct(p.siguieron, p.llegaron) + ')</td><td>' + num(p.cerraron) +
           '</td><td>' + pct(p.cerraron, p.llegaron) + '</td><td>' + num(p.ventas) + '</td><td>' + dinero(p.monto) + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
+  function anilloMes(p) { $('g-anillo').innerHTML = anillo(p); }
   function cargarGraficas() {
+    var actual = hoy || hoyLocal();
     if (!gAnio.options.length) {
-      var actual = Number((hoy || hoyLocal()).slice(0, 4));
-      gAnio.innerHTML = [actual, actual - 1].map(function (a) { return '<option value="' + a + '">' + a + '</option>'; }).join('');
+      var a = Number(actual.slice(0, 4));
+      gAnio.innerHTML = [a, a - 1].map(function (x) { return '<option value="' + x + '">' + x + '</option>'; }).join('');
+      gMes.innerHTML = MESES.map(function (m, i) { return '<option value="' + (i + 1) + '">' + m + '</option>'; }).join('');
+      gMes.value = String(Number(actual.slice(5, 7)));
     }
-    gAnio.hidden = gAgrupar.value !== 'mes';
-    var qs = 'agrupar=' + gAgrupar.value + '&anio=' + gAnio.value + (yo.admin ? '&vendedor=' + encodeURIComponent(gVend.value) : '');
-    api('estadisticas?' + qs).then(pintarGraficas).catch(function (e) { $('g-rango').textContent = e.message; });
+    var v = yo.admin ? '&vendedor=' + encodeURIComponent(gVend.value) : '';
+    var porMes = gAgrupar.value === 'mes';
+    var pedidos = [api('estadisticas?agrupar=mes&anio=' + gAnio.value + v)];
+    if (!porMes) pedidos.push(api('estadisticas?agrupar=semana' + v));
+    Promise.all(pedidos).then(function (r) {
+      gMeses = r[0];
+      gDatos = porMes ? r[0] : r[1];
+      gSel = -1;
+      if (porMes && gAnio.value === actual.slice(0, 4)) gSel = Number(actual.slice(5, 7)) - 1;
+      pintarGraficas();
+    }).catch(function (e) { $('g-stats').textContent = e.message; });
   }
   [gAgrupar, gAnio, gVend].forEach(function (s) { s.addEventListener('change', cargarGraficas); });
+  gMes.addEventListener('change', function () { if (gMeses) anilloMes(gMeses.periodos[Number(gMes.value) - 1]); });
   var resizeG = null;
   window.addEventListener('resize', function () {
     clearTimeout(resizeG);
-    resizeG = setTimeout(function () { if (ultimoG && !$('g-embudo').closest('[hidden]')) pintarGraficas(ultimoG); }, 150);
+    resizeG = setTimeout(function () { if (gDatos && !$('g-embudo').closest('[hidden]')) pintarGraficas(); }, 150);
   });
 
   // ---------- clientes (recontactos y etapas) ----------
