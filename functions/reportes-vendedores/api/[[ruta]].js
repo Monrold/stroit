@@ -605,8 +605,8 @@ async function subirChat(db, env, usuario, b) {
     // Los mensajes nuevos dejan viejo el sugerido anterior
     await db.prepare("UPDATE pendientes SET sugerido = '', por_analizar = 1 WHERE id = ?1").bind(p.id).run();
   }
-  if (nuevos.length && clienteHabloAlFinal && !(ETAPA[p.etapa] || {}).cierra) {
-    // Mientras no se analiza: si el cliente escribió al final, toca responderle hoy
+  if (nuevos.length && clienteHabloAlFinal && p.analizado && !(ETAPA[p.etapa] || {}).cierra) {
+    // Cliente ya revisado que volvió a escribir: mientras no se analiza: si el cliente escribió al final, toca responderle hoy
     await db.prepare("UPDATE pendientes SET estado = 'pendiente', fecha = ?1 WHERE id = ?2").bind(hoy, p.id).run();
   }
 
@@ -621,7 +621,7 @@ async function verChat(db, env, usuario, q) {
   const { p, error } = await pendienteDe(db, usuario, q.get('pendiente'));
   if (error) return error;
   const todos = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
-  const n = Math.min(500, Math.max(1, Number(q.get('ultimos')) || 40));
+  const n = Math.min(5000, Math.max(1, Number(q.get('ultimos')) || 40));
   return json({ cliente: p, total: todos.length, mensajes: todos.slice(-n) });
 }
 
@@ -712,6 +712,9 @@ function listaNombres(nombres) {
   return n.join(', ') + (resto > 0 ? ` y ${resto} más` : '');
 }
 
+// Un cliente nuevo de chat no entra a los recontactos hasta que Claude lo lee y le pone fecha
+const ANALIZADO = 'NOT (analizado IS NULL AND por_analizar = 1)';
+
 async function notificar(db) {
   const claves = await clavesVapid(db);
   const hoy = hoyMx();
@@ -722,7 +725,7 @@ async function notificar(db) {
   let enviados = 0;
   for (const v of vendedores) {
     const { results: pend } = await db
-      .prepare("SELECT cliente, fecha FROM pendientes WHERE vendedor = ?1 AND estado = 'pendiente' AND fecha <= ?2 ORDER BY fecha")
+      .prepare(`SELECT cliente, fecha FROM pendientes WHERE vendedor = ?1 AND estado = 'pendiente' AND fecha <= ?2 AND ${ANALIZADO} ORDER BY fecha`)
       .bind(v.id, hoy)
       .all();
     const subio = await db.prepare('SELECT 1 FROM actividad WHERE vendedor = ?1 AND fecha = ?2 LIMIT 1').bind(v.id, ayer).first();
@@ -752,7 +755,7 @@ async function avisos(db) {
     .prepare(
       `SELECT p.*, u.nombre AS vendedor_nombre, u.telefono AS vendedor_tel FROM pendientes p
        JOIN usuarios u ON u.id = p.vendedor
-       WHERE p.estado = 'pendiente' AND p.fecha <= ?1 AND u.activo = 1 ORDER BY u.nombre, p.fecha`
+       WHERE p.estado = 'pendiente' AND p.fecha <= ?1 AND u.activo = 1 AND ${ANALIZADO} ORDER BY u.nombre, p.fecha`
     )
     .bind(hoy)
     .all();

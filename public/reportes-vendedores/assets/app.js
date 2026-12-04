@@ -33,6 +33,17 @@
     d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
     return iso(d);
   }
+  // La revisión de Claude corre de lunes a sábado a las 11:47, 16:47 y 20:47 (hora de México)
+  function proximaRevision() {
+    var p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date());
+    var v = {}; p.forEach(function (x) { v[x.type] = x.value; });
+    var dia = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(v.weekday);
+    var min = (+v.hour % 24) * 60 + (+v.minute);
+    var horas = [[11 * 60 + 47, '11:47 am'], [16 * 60 + 47, '4:47 pm'], [20 * 60 + 47, '8:47 pm']];
+    if (dia !== 0) for (var i = 0; i < horas.length; i++) if (min < horas[i][0] + 5) return 'hoy a las ' + horas[i][1];
+    if (dia === 6 || dia === 0) return 'el lunes a las 11:47 am';
+    return 'mañana a las 11:47 am';
+  }
   function sumarDias(s, n) { var d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return iso(d); }
   function corta(s) {
     var p = s.split('-');
@@ -451,6 +462,29 @@
   }
   function horaCorta(t) { return corta(t.slice(0, 10)) + ' ' + t.slice(11, 16); }
 
+  // Conversación completa en pantalla grande, con separador por día
+  function abrirConversacion(p) {
+    var dlg = $('conversacion'), chat = $('conv-chat');
+    $('conv-titulo').textContent = p.cliente;
+    $('conv-sub').textContent = (p.vendedor_nombre || '') + (p.telefono ? ' · ' + p.telefono : '');
+    $('conv-resumen').hidden = !p.resumen;
+    $('conv-resumen').textContent = p.resumen || '';
+    chat.innerHTML = '<p class="l-sub">Cargando…</p>';
+    $('conv-cerrar').onclick = function () { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); };
+    dlg.onclick = function (e) { if (e.target === dlg) $('conv-cerrar').onclick(); };
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+    api('chat?pendiente=' + p.id + '&ultimos=5000').then(function (d) {
+      var dia = '';
+      chat.innerHTML = d.mensajes.map(function (m) {
+        var f = m.t.slice(0, 10), sep = '';
+        if (f !== dia) { dia = f; sep = '<div class="conv-dia">' + esc(diaLargo(f)) + '</div>'; }
+        return sep + '<div class="msg' + (m.yo ? ' yo' : '') + '">' + esc(m.texto) + '<small>' + esc(m.t.slice(11, 16)) + '</small></div>';
+      }).join('') || '<p class="l-sub">Sin mensajes.</p>';
+      $('conv-sub').textContent += (($('conv-sub').textContent ? ' · ' : '') + d.total + ' mensajes');
+      chat.scrollTop = chat.scrollHeight;
+    }).catch(function (er) { chat.innerHTML = '<p class="status err">' + esc(er.message) + '</p>'; });
+  }
+
   function itemCliente(p) {
     var li = document.createElement('li');
     li.className = 'cli';
@@ -458,12 +492,12 @@
     var e = etapa(p.etapa);
     li.innerHTML =
       '<div class="cli-fila"><div class="l-main"><div class="l-top">' + esc(p.cliente) +
-      '<span class="r-fecha">' + esc(p.estado === 'hecho' ? 'Hecho' : corta(p.fecha)) + '</span>' +
+      (p.estado !== 'hecho' && !p.analizado && p.por_analizar ? '' : '<span class="r-fecha">' + esc(p.estado === 'hecho' ? 'Hecho' : corta(p.fecha)) + '</span>') +
       '<span class="etq etq-' + esc(p.etapa) + '">' + esc(e.nombre) + '</span></div>' +
       '<div class="l-sub">' + [yo.admin ? (p.vendedor_nombre || p.vendedor) : '', p.interes, p.telefono,
         p.ultimo_mensaje ? 'último mensaje ' + horaCorta(p.ultimo_mensaje) : ''].filter(Boolean).map(esc).join(' · ') + '</div>' +
       (p.resumen ? '<div class="l-sub">' + esc(p.resumen) + '</div>' : (p.nota ? '<div class="l-sub">' + esc(p.nota) + '</div>' : '')) +
-      (p.por_analizar ? '<div class="l-sub espera">Claude lo revisa hoy a mediodía</div>' : '') +
+      (p.por_analizar ? '<div class="l-sub espera">Claude lo revisa ' + proximaRevision() + (p.analizado ? '' : ' y le pone fecha de recontacto') + '</div>' : '') +
       '</div>' +
       '<div class="l-acc">' +
       (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '">WhatsApp</a>' : '') +
@@ -534,12 +568,14 @@
       var box = det.querySelector('.chat-box');
       if (!p.mensajes) { box.innerHTML = ''; return; }
       api('chat?pendiente=' + p.id + '&ultimos=40').then(function (d) {
-        box.innerHTML = '<p class="l-sub">Últimos ' + d.mensajes.length + ' de ' + d.total + ' mensajes</p><div class="chat">' +
+        box.innerHTML = '<div class="chat-top"><p class="l-sub">Últimos ' + d.mensajes.length + ' de ' + d.total + ' mensajes</p>' +
+          '<button type="button" class="mini" data-a="conv">Leer conversación completa</button></div><div class="chat">' +
           d.mensajes.map(function (m) {
             return '<div class="msg' + (m.yo ? ' yo' : '') + '">' + esc(m.texto) + '<small>' + esc(horaCorta(m.t)) + '</small></div>';
           }).join('') + '</div>';
         var c = box.querySelector('.chat');
         c.scrollTop = c.scrollHeight;
+        box.querySelector('[data-a=conv]').addEventListener('click', function () { abrirConversacion(p); });
       }).catch(function (er) { box.innerHTML = '<p class="status err">' + esc(er.message) + '</p>'; });
     });
     return li;
@@ -562,7 +598,7 @@ function pintarSugerido(box, p, tel) {
   var hay = !!p.sugerido;
   if (p.pide_mensaje) {
     box.innerHTML = '<p class="l-sub espera">Mensaje pedido' + (p.pide_indicacion ? ' (' + esc(p.pide_indicacion) + ')' : '') +
-      '. Claude lo escribe en la revisión de mediodía (lunes a sábado).</p>';
+      '. Claude lo escribe ' + proximaRevision() + '.</p>';
     return;
   }
   box.innerHTML = (hay
@@ -609,8 +645,10 @@ function cargarRecontactos() {
       } else if (pEstado.value === 'hecho') {
         grupos = [grupo('Cerrados y hechos', '', lista)];
       } else {
-        var pend = lista.filter(function (p) { return p.estado === 'pendiente'; });
+        var porRevisar = function (p) { return !p.analizado && p.por_analizar; };
+        var pend = lista.filter(function (p) { return p.estado === 'pendiente' && !porRevisar(p); });
         grupos = [
+          grupo('Por revisar', 'revisar', lista.filter(function (p) { return p.estado === 'pendiente' && porRevisar(p); })),
           grupo('Atrasados', 'atrasados', pend.filter(function (p) { return p.fecha < h; })),
           grupo('Hoy', '', pend.filter(function (p) { return p.fecha === h; })),
           grupo('Próximos', '', pend.filter(function (p) { return p.fecha > h; })),
@@ -703,7 +741,7 @@ function cargarRecontactos() {
           var p = d.cliente;
           sub.innerHTML = '<span class="ok">' + (d.creado ? 'Cliente nuevo' : (d.renombrado ? 'Ya existía con otro nombre · ' : '') + (d.nuevos ? d.nuevos + ' mensajes nuevos' : 'Sin mensajes nuevos')) + '</span>' +
             ' · <span class="etq etq-' + esc(p.etapa) + '">' + esc(etapa(p.etapa).nombre) + '</span>' +
-            (p.estado === 'pendiente' ? ' · recontactar ' + esc(corta(p.fecha)) : '') +
+            (p.estado !== 'pendiente' ? '' : !p.analizado && p.por_analizar ? ' · Claude le pone fecha de recontacto' : ' · recontactar ' + esc(corta(p.fecha))) +
             (p.resumen ? '<br>' + esc(p.resumen) : '');
         }).catch(function (er) {
           sub.innerHTML = '<span class="err">' + esc(er.message) + '</span>';
