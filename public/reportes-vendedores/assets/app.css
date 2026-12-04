@@ -587,3 +587,12 @@ th,td{border-bottom-color:var(--line)}
 .g-calida .g-globo rect{fill:#16181c;stroke:#16181c}
 .g-calida .g-globo text{fill:#eef0f3}
 .tabs button[aria-selected="true"],.tabs button[aria-selected="true"]:hover{background:var(--lima);color:#111}
+/* textos chicos más claros sobre fondo oscuro */
+:root{--muted:#bcc2ca}
+.avisos-box pre{color:#dfe3e8}
+.avisos-box .l-top,.lista .l-top{color:var(--ink)}
+.avisos-box .hint-c,.avisos-box .l-sub{color:var(--muted)}
+.grupo.revisar h3,.espera{color:#c9ced5}
+.c-ir{color:#8b929c}
+.panel h3{color:#dfe3e8}
+.pag-cab.recon p{color:#c9ced5}
