@@ -462,11 +462,11 @@ async function porAnalizar(db, env, q) {
   const { results } = await db
     .prepare(
       `SELECT p.*, u.nombre AS vendedor_nombre FROM pendientes p JOIN usuarios u ON u.id = p.vendedor
-       WHERE (p.por_analizar = 1 OR p.pide_mensaje = 1) AND p.vendedor NOT LIKE 'demo-%' ORDER BY p.pide_mensaje DESC, p.ultimo_mensaje DESC LIMIT ?1`
+       WHERE (p.por_analizar = 1 OR p.pide_mensaje = 1) AND p.vendedor NOT LIKE 'demo-%' AND p.demo = 0 ORDER BY p.pide_mensaje DESC, p.ultimo_mensaje DESC LIMIT ?1`
     )
     .bind(limite)
     .all();
-  const total = await db.prepare("SELECT SUM(por_analizar = 1) AS chats, SUM(pide_mensaje = 1) AS mensajes FROM pendientes WHERE vendedor NOT LIKE 'demo-%'").first();
+  const total = await db.prepare("SELECT SUM(por_analizar = 1) AS chats, SUM(pide_mensaje = 1) AS mensajes FROM pendientes WHERE vendedor NOT LIKE 'demo-%' AND demo = 0").first();
   const clientes = [];
   for (const p of results) {
     const mensajes = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
@@ -558,8 +558,43 @@ const DEMO_CLIENTES = [
     { etapa: 'perdido', resumen: 'Compró con otro proveedor.', interes: 'Cocina' }],
 ];
 
-async function hayDemo(db) {
+async function hayDemo(db, usuario) {
+  if (usuario && !usuario.admin) return !!(await db.prepare('SELECT 1 FROM pendientes WHERE vendedor = ?1 AND demo = 1 LIMIT 1').bind(usuario.id).first());
   return !!(await db.prepare("SELECT 1 FROM usuarios WHERE id LIKE 'demo-%' LIMIT 1").first());
+}
+
+// Demo de un vendedor: clientes ficticios "(demo)" en su propia cuenta, marcados demo = 1
+async function cargarDemoVendedor(db, env, usuario) {
+  if (!env.REPORTES_R2) return json({ error: 'sin_r2', mensaje: 'Falta el almacenamiento de chats.' }, 503);
+  if (await hayDemo(db, usuario)) return json({ ok: true, ya: true });
+  const hoy = hoyMx();
+  const resultados = [];
+  for (const [, cliente0, tel, dias, conv, an] of DEMO_CLIENTES.filter((c) => c[0] === 'demo-valeria')) {
+    const cliente = cliente0 + ' (demo)';
+    const dia = sumarDias(hoy, -dias);
+    const mensajes = conv.map(([yo, t], i) => ({
+      t: `${dia}T${String(10 + Math.floor((i * 9) / 60)).padStart(2, '0')}:${String((i * 9) % 60).padStart(2, '0')}:00`,
+      de: yo ? 'Tú' : cliente, yo: !!yo, texto: t,
+    }));
+    const res = await subirChat(db, env, usuario, { nombre: cliente, mensajes });
+    const d = await res.json();
+    if (!d.cliente) continue;
+    await db.prepare('UPDATE pendientes SET telefono = ?1, demo = 1 WHERE id = ?2').bind(tel, d.cliente.id).run();
+    resultados.push({
+      id: d.cliente.id, etapa: an.etapa, fecha_etapa: dia, resumen: an.resumen, interes: an.interes,
+      recontactar_el: an.recontactar === undefined ? null : sumarDias(hoy, an.recontactar),
+      monto_venta: an.monto_venta || null,
+      ...(an.sugerido ? { mensaje_sugerido: an.sugerido } : {}),
+    });
+  }
+  await guardarAnalisis(db, env, { resultados });
+  return json({ ok: true, clientes: resultados.length });
+}
+
+async function borrarDemoVendedor(db, env, usuario) {
+  const { results } = await db.prepare('SELECT * FROM pendientes WHERE vendedor = ?1 AND demo = 1').bind(usuario.id).all();
+  for (const p of results) await eliminarCliente(db, env.REPORTES_R2 || null, p);
+  return json({ ok: true, borrados: results.length });
 }
 
 async function cargarDemo(db, env, usuario) {
@@ -746,6 +781,12 @@ async function sugerir(db, env, usuario, b) {
 async function borrarPendiente(db, r2, usuario, q) {
   const { p, error } = await pendienteDe(db, usuario, q.get('id'));
   if (error) return error;
+  await eliminarCliente(db, r2, p);
+  return json({ ok: true });
+}
+
+// Borra un cliente con su chat y lo quita de los reportes de los días en que contaba
+async function eliminarCliente(db, r2, p) {
   if (r2) await r2.delete(`chats/${p.vendedor}/${p.id}.json`);
   // Días en que contaba este cliente, para quitarlo también de los reportes
   const { results: dias } = await db
@@ -771,7 +812,6 @@ async function borrarPendiente(db, r2, usuario, q) {
         .run();
     }
   }
-  return json({ ok: true });
 }
 
 // ---------- avisos push ----------
@@ -807,7 +847,7 @@ function listaNombres(nombres, max = 3) {
 }
 
 // Un cliente nuevo de chat no entra a los recontactos hasta que Claude lo lee y le pone fecha
-const ANALIZADO = 'NOT (analizado IS NULL AND por_analizar = 1)';
+const ANALIZADO = 'NOT (analizado IS NULL AND por_analizar = 1) AND demo = 0';
 
 // Aviso de la mañana de un vendedor: sus recontactos de hoy y atrasados, y si no subió chats ayer
 async function avisoVendedor(db, v, hoy, ayer) {
@@ -1043,6 +1083,7 @@ export async function onRequest({ request, env, params, data }) {
     const out = { id: usuario.id, nombre: usuario.nombre, admin: usuario.admin, hoy: hoyMx(), etapas: ETAPAS, chats: !!env.REPORTES_R2, claude: !!env.ANTHROPIC_API_KEY,
       vapid: (await clavesVapid(db)).publica };
     if (!usuario.admin) {
+      out.demo = await hayDemo(db, usuario);
       const f = await db.prepare('SELECT alias FROM usuarios WHERE id = ?1').bind(usuario.id).first();
       out.alias = JSON.parse((f && f.alias) || '[]');
     }
@@ -1073,6 +1114,8 @@ export async function onRequest({ request, env, params, data }) {
     return json({ ok: true, enviados: n });
   }
   if (ruta === 'pendiente' && metodo === 'DELETE') return borrarPendiente(db, r2, usuario, q);
+  if (ruta === 'demo' && metodo === 'POST' && !usuario.admin) return cargarDemoVendedor(db, env, usuario);
+  if (ruta === 'demo' && metodo === 'DELETE' && !usuario.admin) return borrarDemoVendedor(db, env, usuario);
   if (ruta === 'chat' && metodo === 'POST') return subirChat(db, env, usuario, await cuerpo(request));
   if (ruta === 'chat' && metodo === 'GET') return verChat(db, env, usuario, q);
   if (ruta === 'sugerir' && metodo === 'POST') return sugerir(db, env, usuario, await cuerpo(request));
