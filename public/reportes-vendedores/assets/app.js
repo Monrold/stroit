@@ -861,6 +861,24 @@ function cargarRecontactos() {
   }
   function prepararAvisos() {
     var box = $('avisos-push'), txt = $('push-txt'), btn = $('push-btn');
+    // Con avisos activos: botón para recibir ahora el aviso de la mañana, de prueba
+    function modoPrueba() {
+      box.hidden = false;
+      box.classList.add('activos');
+      txt.textContent = 'Activados. Te llegan cada mañana (lunes a sábado, 9 am).';
+      var nuevo = btn.cloneNode(false);
+      btn.parentNode.replaceChild(nuevo, btn);
+      btn = nuevo;
+      btn.hidden = false; btn.disabled = false;
+      btn.textContent = 'Probar aviso';
+      btn.className = 'mini';
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        api('push-prueba', { method: 'POST', body: { recontactos: true } }).then(function (d) {
+          txt.textContent = d.enviados ? 'Enviado. Te debe llegar en unos segundos: ' + d.aviso.body : 'No se pudo enviar a este dispositivo. Desactiva y vuelve a activar los avisos.';
+        }).catch(function (er) { txt.textContent = er.message; }).then(function () { btn.disabled = false; });
+      });
+    }
     if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker.register('sw.js', { scope: './' }).then(function (reg) {
       if (!('PushManager' in window) || !yo.vapid) {
@@ -874,6 +892,7 @@ function cargarRecontactos() {
       return reg.pushManager.getSubscription().then(function (sub) {
         if (sub && Notification.permission === 'granted') {
           // Renueva el registro en el servidor por si cambió de usuario
+          modoPrueba();
           return api('push', { method: 'POST', body: sub.toJSON() });
         }
         if (Notification.permission === 'denied') return;
@@ -888,8 +907,8 @@ function cargarRecontactos() {
           }).then(function () {
             return api('push-prueba', { method: 'POST' });
           }).then(function () {
+            modoPrueba();
             txt.textContent = 'Listo. Cada mañana te llegarán tus recontactos.';
-            btn.hidden = true;
           }).catch(function (er) {
             txt.textContent = er.message;
             btn.disabled = false;
