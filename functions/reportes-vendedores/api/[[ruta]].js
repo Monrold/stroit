@@ -653,11 +653,30 @@ async function borrarPendiente(db, r2, usuario, q) {
   const { p, error } = await pendienteDe(db, usuario, q.get('id'));
   if (error) return error;
   if (r2) await r2.delete(`chats/${p.vendedor}/${p.id}.json`);
+  // Días en que contaba este cliente, para quitarlo también de los reportes
+  const { results: dias } = await db
+    .prepare('SELECT fecha FROM actividad WHERE pendiente = ?1 UNION SELECT fecha FROM etapas_log WHERE pendiente = ?1')
+    .bind(p.id)
+    .all();
   await db.batch([
     db.prepare('DELETE FROM actividad WHERE pendiente = ?1').bind(p.id),
     db.prepare('DELETE FROM etapas_log WHERE pendiente = ?1').bind(p.id),
     db.prepare('DELETE FROM pendientes WHERE id = ?1').bind(p.id),
   ]);
+  const fechas = dias.map((d) => d.fecha);
+  if (fechas.length) {
+    await recalcularReportes(db, p.vendedor, fechas, lunes);
+    // Un día automático que quedó en ceros ya no tiene nada que reportar
+    for (const f of fechas) {
+      await db
+        .prepare(
+          `DELETE FROM reportes WHERE vendedor = ?1 AND fecha = ?2 AND manual = 0 AND conversaciones = 0 AND cotizaciones = 0 AND ventas = 0
+             AND NOT EXISTS (SELECT 1 FROM pendientes WHERE reporte = reportes.id)`
+        )
+        .bind(p.vendedor, f)
+        .run();
+    }
+  }
   return json({ ok: true });
 }
 
