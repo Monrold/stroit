@@ -715,37 +715,63 @@ function listaNombres(nombres) {
 // Un cliente nuevo de chat no entra a los recontactos hasta que Claude lo lee y le pone fecha
 const ANALIZADO = 'NOT (analizado IS NULL AND por_analizar = 1)';
 
+// Aviso de la mañana de un vendedor: sus recontactos de hoy y atrasados, y si no subió chats ayer
+async function avisoVendedor(db, v, hoy, ayer) {
+  const { results: pend } = await db
+    .prepare(`SELECT cliente, fecha FROM pendientes WHERE vendedor = ?1 AND estado = 'pendiente' AND fecha <= ?2 AND ${ANALIZADO} ORDER BY fecha`)
+    .bind(v.id, hoy)
+    .all();
+  const subio = !!(await db.prepare('SELECT 1 FROM actividad WHERE vendedor = ?1 AND fecha = ?2 LIMIT 1').bind(v.id, ayer).first());
+  const partes = [];
+  if (pend.length) partes.push(`Tienes ${pend.length} recontacto${pend.length === 1 ? '' : 's'} hoy: ${listaNombres(pend.map((p) => p.cliente))}.`);
+  if (!subio) partes.push('No olvides subir tus chats de ayer.');
+  return {
+    pendientes: pend.length,
+    subio,
+    mensaje: {
+      title: pend.length ? 'Recontactos de hoy' : 'Sube tus chats',
+      body: partes.join(' ') || 'Hoy no tienes recontactos pendientes.',
+      url: '/reportes-vendedores/#' + (pend.length ? 'recontactos' : 'subir'),
+    },
+  };
+}
+
+async function avisoAdmin(db, hoy, ayer) {
+  const { results: vendedores } = await db.prepare('SELECT id, nombre FROM usuarios WHERE activo = 1 AND pass_hash IS NOT NULL ORDER BY nombre').all();
+  const resumen = [], sinChats = [], porVendedor = [];
+  for (const v of vendedores) {
+    const a = await avisoVendedor(db, v, hoy, ayer);
+    porVendedor.push({ v, a });
+    if (!a.subio) sinChats.push(v.nombre);
+    if (a.pendientes) resumen.push(`${v.nombre} ${a.pendientes}`);
+  }
+  const body =
+    (resumen.length ? `Recontactos hoy: ${resumen.join(', ')}.` : 'Nadie tiene recontactos para hoy.') +
+    (sinChats.length ? ` Sin chats de ayer: ${sinChats.join(', ')}.` : '');
+  return { porVendedor, mensaje: { title: 'Vendedores hoy', body, url: '/reportes-vendedores/#recontactos' } };
+}
+
 async function notificar(db) {
   const claves = await clavesVapid(db);
   const hoy = hoyMx();
   const ayer = diaAnterior(hoy);
-  const { results: vendedores } = await db.prepare('SELECT id, nombre FROM usuarios WHERE activo = 1 AND pass_hash IS NOT NULL ORDER BY nombre').all();
-  const resumen = [];
-  const sinChats = [];
+  const admin = await avisoAdmin(db, hoy, ayer);
   let enviados = 0;
-  for (const v of vendedores) {
-    const { results: pend } = await db
-      .prepare(`SELECT cliente, fecha FROM pendientes WHERE vendedor = ?1 AND estado = 'pendiente' AND fecha <= ?2 AND ${ANALIZADO} ORDER BY fecha`)
-      .bind(v.id, hoy)
-      .all();
-    const subio = await db.prepare('SELECT 1 FROM actividad WHERE vendedor = ?1 AND fecha = ?2 LIMIT 1').bind(v.id, ayer).first();
-    if (!subio) sinChats.push(v.nombre);
-    if (!pend.length && subio) continue;
-    const partes = [];
-    if (pend.length) partes.push(`Tienes ${pend.length} recontacto${pend.length === 1 ? '' : 's'} hoy: ${listaNombres(pend.map((p) => p.cliente))}.`);
-    if (!subio) partes.push('No olvides subir tus chats de ayer.');
-    if (pend.length) resumen.push(`${v.nombre} ${pend.length}`);
-    enviados += await avisar(db, claves, v.id, {
-      title: pend.length ? 'Recontactos de hoy' : 'Sube tus chats',
-      body: partes.join(' '),
-      url: '/reportes-vendedores/#' + (pend.length ? 'recontactos' : 'subir'),
-    });
+  for (const { v, a } of admin.porVendedor) {
+    if (!a.pendientes && a.subio) continue;
+    enviados += await avisar(db, claves, v.id, a.mensaje);
   }
-  const cuerpoAdmin =
-    (resumen.length ? `Recontactos hoy: ${resumen.join(', ')}.` : 'Nadie tiene recontactos para hoy.') +
-    (sinChats.length ? ` Sin chats de ayer: ${sinChats.join(', ')}.` : '');
-  enviados += await avisar(db, claves, 'admin', { title: 'Vendedores hoy', body: cuerpoAdmin, url: '/reportes-vendedores/#recontactos' });
+  enviados += await avisar(db, claves, 'admin', admin.mensaje);
   return json({ ok: true, enviados, hoy });
+}
+
+// Prueba: el mismo aviso de la mañana, ahora y solo a quien lo pide
+async function probarAviso(db, usuario) {
+  const hoy = hoyMx();
+  const ayer = diaAnterior(hoy);
+  const m = usuario.admin ? (await avisoAdmin(db, hoy, ayer)).mensaje : (await avisoVendedor(db, usuario, hoy, ayer)).mensaje;
+  const n = await avisar(db, await clavesVapid(db), usuario.id, { ...m, title: m.title + ' (prueba)' });
+  return json({ ok: true, enviados: n, aviso: m });
 }
 
 // Mensaje corto para avisar a cada vendedor de sus recontactos de hoy y atrasados (sin asteriscos)
@@ -931,6 +957,8 @@ export async function onRequest({ request, env, params, data }) {
     return json({ ok: true });
   }
   if (ruta === 'push-prueba' && metodo === 'POST') {
+    const b = await cuerpo(request);
+    if (b.recontactos) return probarAviso(db, usuario);
     const n = await avisar(db, await clavesVapid(db), usuario.id, { title: 'Avisos activados', body: 'Así te llegarán tus recontactos cada mañana.', url: '/reportes-vendedores/#recontactos' });
     return json({ ok: true, enviados: n });
   }
