@@ -920,6 +920,123 @@ function cargarRecontactos() {
     }).catch(function () { /* sin service worker */ });
   }
 
+
+  // ---------- modo demo (admin): datos ficticios, recorrido guiado y botón para borrarlos ----------
+  var TOUR_ADMIN = [
+    { tab: 'subir', foco: '#form-subir', t: 'Cada vendedor entra desde su celular con su usuario y solo ve lo suyo. Al final del día exporta de WhatsApp los chats que tuvieron movimiento (Exportar chat → Sin archivos) y los sube aquí, todos juntos.' },
+    { tab: 'subir', foco: '#avisos-push', t: 'Aquí cada vendedor activa los avisos una sola vez. Cada mañana a las 9 le llega al celular: "Valeria, tienes 3 recontactos hoy: Mariana Torres, Ana López…".' },
+    { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Clientes está la lista de recontactos: Atrasados (en rojo), Hoy, Próximos y Por revisar. Claude lee los chats 3 veces al día y pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
+    { tab: 'recontactos', foco: '#avisos', t: 'Como admin, arriba ves los avisos de hoy de cada vendedor, listos para copiar y mandárselos si hace falta.' },
+    { tab: 'recontactos', abrir: 'Mariana Torres', t: 'Con Chat ve los últimos mensajes y el mensaje que Claude le sugiere para responder (este ya viene escrito). También puede leer la conversación completa, cambiar nombre o teléfono, o pedir otro mensaje.' },
+    { tab: 'recontactos', fila: 'Mariana Torres', t: 'Desde cada cliente abre WhatsApp directo, cambia la etapa o la fecha, y cuando ya lo atendió toca Hecho para quitarlo de la lista. Pruébalo: es un cliente ficticio.' },
+    { tab: 'panel', foco: '#kpis', t: 'En Panel ves el mes: conversaciones, cotizaciones, ventas, % de cierre y monto vendido.' },
+    { tab: 'panel', foco: '#por-vendedor', t: 'Abajo, la comparación por vendedor y el embudo con la etapa en que va cada cliente.' },
+    { tab: 'graficas', foco: '#g-overview', t: 'En Gráficas: cuántos clientes llegaron, cuántos siguieron la plática y cuántos cerraron, por semana o mes. Puedes filtrar por vendedor.' },
+    { tab: 'graficas', foco: '#g-efect', t: 'La efectividad del mes (cerraron entre llegaron) y el monto cerrado.' },
+    { tab: 'vendedores', foco: '#lista-vendedores', t: 'En Vendedores das de alta a cada uno con su usuario y contraseña. Los de "(demo)" son ficticios y se borran con el demo.' },
+    { fin: true, t: 'Eso es todo. ¿Borramos el demo? Se eliminan los 2 vendedores y 10 clientes ficticios con sus chats; lo real no se toca.' },
+  ];
+  var TOUR_VENDEDOR = [
+    { tab: 'subir', foco: '#form-subir', t: 'Bienvenido. Todos los días exportas de WhatsApp los chats que tuvieron movimiento (abre el chat → nombre del cliente → Exportar chat → Sin archivos) y los subes aquí, todos juntos. No importa si ya lo habías subido: solo se toma lo nuevo.' },
+    { tab: 'subir', foco: '#avisos-push', t: 'Activa los avisos una sola vez. Cada mañana a las 9 te llega al celular la lista de clientes que te toca contactar ese día.' },
+    { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Clientes está tu lista: Atrasados (en rojo, ¡esos primero!), Hoy, Próximos y Por revisar. Claude lee tus chats 3 veces al día y le pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
+    { tab: 'recontactos', abrir: 'Mariana Torres', t: 'Toca Chat para ver los últimos mensajes y el mensaje que te sugiere Claude para responder. Puedes copiarlo, mandarlo por WhatsApp o pedir otro. También puedes leer la conversación completa.' },
+    { tab: 'recontactos', fila: 'Mariana Torres', t: 'Con el botón verde abres WhatsApp directo con el cliente. Si la etapa o la fecha no van, cámbialas tú. Cuando ya lo atendiste, toca Hecho y sale de tu lista. Pruébalo: son clientes de práctica.' },
+    { tab: 'panel', foco: '#kpis', t: 'En Panel ves cómo vas en el mes: conversaciones, cotizaciones, ventas, tu % de cierre y el monto vendido.' },
+    { tab: 'graficas', foco: '#g-overview', t: 'En Gráficas ves, semana a semana, cuántos clientes te llegaron, cuántos siguieron la plática y cuántos cerraste.' },
+    { tab: 'graficas', foco: '#g-efect', t: 'Y tu efectividad del mes: de los que llegaron, cuántos compraron.' },
+    { fin: true, t: 'Eso es todo. ¿Borramos los clientes de práctica? Solo se borran los que dicen "(demo)"; tus clientes reales no se tocan.' },
+  ];
+  var TOUR = TOUR_ADMIN;
+  var tourI = 0;
+  function quitarFoco() { document.querySelectorAll('.tour-foco').forEach(function (el) { el.classList.remove('tour-foco'); }); }
+  function enfocar(el) {
+    if (!el) return;
+    el.classList.add('tour-foco');
+    var y = el.getBoundingClientRect().top + window.scrollY - 70;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  }
+  function filaCliente(nombre) {
+    var lis = document.querySelectorAll('#lista-recontactos li.cli');
+    for (var i = 0; i < lis.length; i++) if (lis[i].textContent.indexOf(nombre) >= 0) return lis[i];
+    return null;
+  }
+  function pasoTour() {
+    var p = TOUR[tourI];
+    quitarFoco();
+    $('tour').hidden = false;
+    document.body.classList.add('con-tour');
+    $('tour-paso').textContent = 'DEMO · ' + (tourI + 1) + ' DE ' + TOUR.length;
+    $('tour-texto').textContent = p.t;
+    $('tour-atras').hidden = tourI === 0;
+    var sig = $('tour-sig');
+    sig.textContent = p.fin ? 'Eliminar demo' : 'Siguiente';
+    sig.className = 'mini ' + (p.fin ? 'peligro' : 'neg');
+    $('tour-salir').textContent = p.fin ? 'Dejarlo un rato' : 'Salir';
+    if (p.fin) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    var actual = document.querySelector('.tabs button[aria-selected=true]');
+    if (!actual || actual.dataset.tab !== p.tab) mostrar(p.tab);
+    // espera a que la pestaña cargue sus datos
+    setTimeout(function () {
+      if (p.foco) enfocar(document.querySelector(p.foco));
+      if (p.abrir || p.fila) {
+        var li = filaCliente(p.abrir || p.fila);
+        if (li && p.abrir) {
+          var det = li.querySelector('.cli-det');
+          if (det && det.hidden) li.querySelector('[data-a=det]').click();
+        }
+        enfocar(li);
+      }
+    }, 900);
+  }
+  function cerrarTour() { quitarFoco(); $('tour').hidden = true; document.body.classList.remove('con-tour'); }
+  function borrarDemo(btn) {
+    if (btn) btn.disabled = true;
+    return api('demo', { method: 'DELETE' }).then(function () {
+      try { sessionStorage.removeItem('demo-tour'); } catch (e) { /* nada */ }
+      location.hash = '';
+      location.reload();
+    }).catch(function (er) { alert(er.message); if (btn) btn.disabled = false; });
+  }
+  $('tour-sig').addEventListener('click', function () {
+    if (TOUR[tourI].fin) { borrarDemo(this); return; }
+    tourI = Math.min(TOUR.length - 1, tourI + 1); pasoTour();
+  });
+  $('tour-atras').addEventListener('click', function () { tourI = Math.max(0, tourI - 1); pasoTour(); });
+  $('tour-salir').addEventListener('click', cerrarTour);
+  $('demo-recorrido').addEventListener('click', function () { tourI = 0; pasoTour(); });
+  $('demo-borrar').addEventListener('click', function () {
+    if (confirm(yo.admin ? '¿Eliminar el demo? Se borran los vendedores y clientes ficticios. Lo real no se toca.' : '¿Borrar los clientes de práctica "(demo)"? Tus clientes reales no se tocan.')) borrarDemo(this);
+  });
+  $('demo-no').addEventListener('click', function () {
+    $('demo-box').hidden = true;
+    try { localStorage.setItem('demo-oculto', '1'); } catch (e) { /* nada */ }
+  });
+  $('demo-cargar').addEventListener('click', function () {
+    var btn = this; btn.disabled = true; btn.textContent = 'Cargando…';
+    api('demo', { method: 'POST' }).then(function () {
+      try { sessionStorage.setItem('demo-tour', '1'); } catch (e) { /* nada */ }
+      location.hash = '';
+      location.reload();
+    }).catch(function (er) { alert(er.message); btn.disabled = false; btn.textContent = 'Cargar demo'; });
+  });
+  function prepararDemo(d) {
+    TOUR = d.admin ? TOUR_ADMIN : TOUR_VENDEDOR;
+    if (!d.admin) {
+      $('demo-box-txt').textContent = 'Carga unos clientes de práctica marcados "(demo)", recorre la app paso a paso y al final bórralos con un botón. Tus clientes reales no se tocan.';
+      $('demo-barra-txt').textContent = 'los clientes que dicen "(demo)" son de práctica';
+    } else {
+      $('demo-box-txt').textContent = 'Carga un demo con dos vendedores y diez clientes ficticios, recórrelo paso a paso y al final bórralo con un botón.';
+    }
+    var oculto = false;
+    try { oculto = localStorage.getItem('demo-oculto') === '1'; } catch (e) { /* nada */ }
+    $('demo-box').hidden = !!d.demo || oculto;
+    $('demo-barra').hidden = !d.demo;
+    var iniciar = false;
+    try { iniciar = sessionStorage.getItem('demo-tour') === '1'; sessionStorage.removeItem('demo-tour'); } catch (e) { /* nada */ }
+    if (d.demo && iniciar) { tourI = 0; setTimeout(pasoTour, 300); }
+  }
+
   // ---------- inicio ----------
   api('yo').then(function (d) {
     yo = d;
@@ -938,6 +1055,7 @@ function cargarRecontactos() {
     pasoNuevo();
     cargarSemana();
     prepararAvisos();
+    prepararDemo(d);
     if (!d.chats) { $('aviso-chats').textContent = 'Falta configurar el almacenamiento de chats (REPORTES_R2). Avísale a Luis.'; $('aviso-chats').hidden = false; }
     var inicial = (location.hash || '').slice(1);
     if (['panel', 'graficas', 'recontactos', 'reporte'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);
