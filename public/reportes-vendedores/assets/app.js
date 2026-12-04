@@ -284,7 +284,7 @@
       '<div class="l-sub">' + [yo.admin ? (p.vendedor_nombre || p.vendedor) : '', p.interes, p.telefono,
         p.ultimo_mensaje ? 'último mensaje ' + horaCorta(p.ultimo_mensaje) : ''].filter(Boolean).map(esc).join(' · ') + '</div>' +
       (p.resumen ? '<div class="l-sub">' + esc(p.resumen) + '</div>' : (p.nota ? '<div class="l-sub">' + esc(p.nota) + '</div>' : '')) +
-      (p.por_analizar ? '<div class="l-sub espera">Claude lo revisa en la siguiente ronda (10 am, 1 pm o 5 pm)</div>' : '') +
+      (p.por_analizar ? '<div class="l-sub espera">Claude lo revisa en menos de una hora</div>' : '') +
       '</div>' +
       '<div class="l-acc">' +
       (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '">WhatsApp</a>' : '') +
@@ -372,7 +372,7 @@ function pintarSugerido(box, p, tel) {
   var hay = !!p.sugerido;
   if (p.pide_mensaje) {
     box.innerHTML = '<p class="l-sub espera">Mensaje pedido' + (p.pide_indicacion ? ' (' + esc(p.pide_indicacion) + ')' : '') +
-      '. Claude lo escribe en la siguiente ronda: 10 am, 1 pm o 5 pm.</p>';
+      '. Claude lo escribe en menos de una hora (de 9 am a 7 pm, lunes a sábado).</p>';
     return;
   }
   box.innerHTML = (hay
