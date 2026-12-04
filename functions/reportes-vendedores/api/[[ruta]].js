@@ -472,7 +472,8 @@ async function porAnalizar(db, env, q) {
       pide_mensaje: !!p.pide_mensaje,
       indicacion: p.pide_indicacion || '',
       antes: { etapa: p.etapa, etapa_fija: !!p.etapa_fija, resumen: p.resumen || '', interes: p.interes || '', recontactar_el: p.fecha },
-      chat: transcripcion(mensajes),
+      // Para gastar poco del plan: un cliente ya revisado lleva su resumen en "antes" y solo lo más reciente del chat
+      chat: transcripcion(mensajes, p.analizado ? 6000 : 12000),
     });
   }
   return json({
