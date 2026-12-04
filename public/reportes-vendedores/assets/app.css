@@ -104,3 +104,8 @@ th{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;le
   .panel-head .filtros{width:100%}
   .panel-head .filtros select{flex:1 1 40%}
 }
+.nuevo-pend{border:1px solid #eee;border-radius:8px;padding:10px 12px;margin-bottom:18px}
+.nuevo-pend summary{cursor:pointer;font-weight:600}
+.nuevo-pend form{margin-top:12px}
+.nuevo-pend .actions{margin-top:4px;border:0;padding-top:0}
+.falta{background:#fde8eb;border-left:4px solid var(--rojo);padding:8px 10px;font-size:13px;margin:0 0 14px;color:#6d0012}

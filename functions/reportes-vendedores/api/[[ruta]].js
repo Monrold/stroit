@@ -1,14 +1,15 @@
-// API de reportes semanales de vendedores. La sesión la valida _middleware.js y deja
+// API de reportes diarios de vendedores. La sesión la valida _middleware.js y deja
 // el usuario en data.usuario = { id, nombre, admin }. Un vendedor solo ve y cambia lo suyo.
 //
 //   GET    api/yo                                   → { id, nombre, admin, vendedores? }
 //   GET    api/reportes?anio=&mes=&vendedor=        → { reportes, totales, porVendedor, anios }
-//   GET    api/reporte?semana=YYYY-MM-DD&vendedor=  → { reporte, pendientes } (o reporte null)
-//   PUT    api/reporte { semana, conversaciones, cotizaciones, ventas, monto, notas, pendientes:[...], vendedor? }
+//   GET    api/reporte?fecha=YYYY-MM-DD&vendedor=   → { reporte, pendientes } (o reporte null)
+//   PUT    api/reporte { fecha, conversaciones, cotizaciones, ventas, monto, notas, pendientes:[...], vendedor? }
 //   DELETE api/reporte?id=                          → borra el reporte y sus recontactos
 //   GET    api/pendientes?estado=pendiente|hecho|todos&vendedor=  → { pendientes, hoy }
+//   POST   api/pendiente { cliente, telefono, fecha, nota, vendedor? } → recontacto suelto (sin reporte)
 //   PATCH  api/pendiente { id, estado?, fecha?, nota? }
-//   GET    api/avisos                    (admin)    → { avisos: [{ vendedor, telefono, mensaje, enlace, total }] }
+//   GET    api/avisos                    (admin)    → { avisos: [...], sinReporte: [...] }
 //   GET    api/vendedores                (admin)    → { vendedores }
 //   PUT    api/vendedor { id?, nombre, telefono, password?, activo } (admin)
 //   GET    api/export?desde=&hasta=&vendedor=&formato=json|csv  (admin o token REPORTES_API_TOKEN, solo lectura)
@@ -49,9 +50,10 @@ function lunes(iso) {
   return d.toISOString().slice(0, 10);
 }
 
-function jueves(semana) {
-  const d = new Date(semana + 'T00:00:00Z');
-  d.setUTCDate(d.getUTCDate() + 3);
+// Día hábil anterior (lunes a sábado): el reporte se captura a la mañana siguiente
+function diaAnterior(iso) {
+  const d = new Date(iso + 'T00:00:00Z');
+  do d.setUTCDate(d.getUTCDate() - 1); while (d.getUTCDay() === 0);
   return d.toISOString().slice(0, 10);
 }
 
@@ -94,14 +96,18 @@ async function listarReportes(db, usuario, q) {
       `SELECT r.*, u.nombre AS vendedor_nombre,
         (SELECT COUNT(*) FROM pendientes p WHERE p.reporte = r.id) AS recontactos
        FROM reportes r LEFT JOIN usuarios u ON u.id = r.vendedor ${sqlWhere}
-       ORDER BY r.semana DESC, u.nombre LIMIT 500`
+       ORDER BY r.fecha DESC, u.nombre LIMIT 1000`
     )
     .bind(...args)
     .all();
 
   const totales = { reportes: 0, conversaciones: 0, cotizaciones: 0, ventas: 0, monto: 0 };
   const por = {};
+  const semanas = {};
   for (const r of reportes) {
+    const w = (semanas[r.semana] ||= { semana: r.semana, dias: 0, conversaciones: 0, cotizaciones: 0, ventas: 0, monto: 0 });
+    for (const k of ['conversaciones', 'cotizaciones', 'ventas', 'monto']) w[k] += r[k];
+    w.dias++;
     for (const k of ['conversaciones', 'cotizaciones', 'ventas', 'monto']) totales[k] += r[k];
     totales.reportes++;
     const v = (por[r.vendedor] ||= { vendedor: r.vendedor, nombre: r.vendedor_nombre || r.vendedor, reportes: 0, conversaciones: 0, cotizaciones: 0, ventas: 0, monto: 0 });
@@ -120,15 +126,16 @@ async function listarReportes(db, usuario, q) {
     reportes,
     totales,
     porVendedor: Object.values(por).sort((a, b) => b.monto - a.monto),
+    porSemana: Object.values(semanas).sort((a, b) => (a.semana < b.semana ? 1 : -1)),
     anios: anios.map((a) => a.anio),
   });
 }
 
 async function leerReporte(db, usuario, q) {
-  const semana = q.get('semana');
+  const fecha = q.get('fecha');
   const vendedor = vendedorDe(usuario, q.get('vendedor'));
-  if (!esFecha(semana) || !vendedor) return json({ error: 'datos_invalidos' }, 400);
-  const reporte = await db.prepare('SELECT * FROM reportes WHERE vendedor = ?1 AND semana = ?2').bind(vendedor, lunes(semana)).first();
+  if (!esFecha(fecha) || !vendedor) return json({ error: 'datos_invalidos' }, 400);
+  const reporte = await db.prepare('SELECT * FROM reportes WHERE vendedor = ?1 AND fecha = ?2').bind(vendedor, fecha).first();
   if (!reporte) return json({ reporte: null, pendientes: [] });
   const { results } = await db.prepare('SELECT * FROM pendientes WHERE reporte = ?1 ORDER BY fecha, id').bind(reporte.id).all();
   return json({ reporte, pendientes: results });
@@ -137,14 +144,15 @@ async function leerReporte(db, usuario, q) {
 async function guardarReporte(db, usuario, b) {
   const vendedor = vendedorDe(usuario, b.vendedor);
   if (!vendedor || !(await existeVendedor(db, vendedor))) return json({ error: 'vendedor_invalido', mensaje: 'Elige un vendedor.' }, 400);
-  if (!esFecha(b.semana)) return json({ error: 'semana_invalida', mensaje: 'Elige la semana.' }, 400);
-  const semana = lunes(b.semana);
-  // La semana cuenta en el mes de su jueves (regla ISO): la del 30 nov al 6 dic es de diciembre
-  const [anio, mes] = jueves(semana).split('-').map(Number);
+  if (!esFecha(b.fecha)) return json({ error: 'fecha_invalida', mensaje: 'Elige el día.' }, 400);
+  const fecha = b.fecha;
+  if (fecha > hoyMx()) return json({ error: 'fecha_futura', mensaje: 'No se puede reportar un día que no ha pasado.' }, 400);
+  const semana = lunes(fecha);
+  const [anio, mes] = fecha.split('-').map(Number);
   const ahora = new Date().toISOString();
 
   const lista = Array.isArray(b.pendientes) ? b.pendientes : [];
-  if (lista.length > MAX_PENDIENTES) return json({ error: 'demasiados', mensaje: `Máximo ${MAX_PENDIENTES} recontactos por semana.` }, 400);
+  if (lista.length > MAX_PENDIENTES) return json({ error: 'demasiados', mensaje: `Máximo ${MAX_PENDIENTES} recontactos por día.` }, 400);
   const pendientes = [];
   for (const p of lista) {
     const cliente = texto(p.cliente, 120);
@@ -155,14 +163,14 @@ async function guardarReporte(db, usuario, b) {
 
   const fila = await db
     .prepare(
-      `INSERT INTO reportes (vendedor, semana, anio, mes, conversaciones, cotizaciones, ventas, monto, notas, creado, actualizado)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
-       ON CONFLICT (vendedor, semana) DO UPDATE SET anio = excluded.anio, mes = excluded.mes, conversaciones = excluded.conversaciones,
+      `INSERT INTO reportes (vendedor, fecha, semana, anio, mes, conversaciones, cotizaciones, ventas, monto, notas, creado, actualizado)
+       VALUES (?1, ?11, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+       ON CONFLICT (vendedor, fecha) DO UPDATE SET semana = excluded.semana, anio = excluded.anio, mes = excluded.mes, conversaciones = excluded.conversaciones,
          cotizaciones = excluded.cotizaciones, ventas = excluded.ventas, monto = excluded.monto,
          notas = excluded.notas, actualizado = excluded.actualizado
        RETURNING id`
     )
-    .bind(vendedor, semana, anio, mes, entero(b.conversaciones), entero(b.cotizaciones), entero(b.ventas), monto(b.monto), textoLargo(b.notas), ahora)
+    .bind(vendedor, semana, anio, mes, entero(b.conversaciones), entero(b.cotizaciones), entero(b.ventas), monto(b.monto), textoLargo(b.notas), ahora, fecha)
     .first();
   const reporteId = fila.id;
 
@@ -188,7 +196,7 @@ async function guardarReporte(db, usuario, b) {
   for (const id of previosIds) if (!siguen.has(id)) ops.push(db.prepare('DELETE FROM pendientes WHERE id = ?1').bind(id));
   if (ops.length) await db.batch(ops);
 
-  return leerReporte(db, usuario, new URLSearchParams({ semana, vendedor }));
+  return leerReporte(db, usuario, new URLSearchParams({ fecha, vendedor }));
 }
 
 async function borrarReporte(db, usuario, q) {
@@ -220,6 +228,20 @@ async function listarPendientes(db, usuario, q) {
     .bind(...args)
     .all();
   return json({ pendientes: results, hoy: hoyMx() });
+}
+
+async function nuevoPendiente(db, usuario, b) {
+  const vendedor = vendedorDe(usuario, b.vendedor);
+  if (!vendedor || !(await existeVendedor(db, vendedor))) return json({ error: 'vendedor_invalido', mensaje: 'Elige un vendedor.' }, 400);
+  const cliente = texto(b.cliente, 120);
+  if (!cliente) return json({ error: 'cliente', mensaje: 'Escribe el nombre del cliente.' }, 400);
+  if (!esFecha(b.fecha)) return json({ error: 'fecha_invalida', mensaje: 'Elige la fecha de recontacto.' }, 400);
+  const ahora = new Date().toISOString();
+  await db
+    .prepare("INSERT INTO pendientes (vendedor, reporte, cliente, telefono, fecha, nota, estado, creado, actualizado) VALUES (?1, NULL, ?2, ?3, ?4, ?5, 'pendiente', ?6, ?6)")
+    .bind(vendedor, cliente, telefono(b.telefono), b.fecha, texto(b.nota, 500), ahora)
+    .run();
+  return json({ ok: true });
 }
 
 async function cambiarPendiente(db, usuario, b) {
@@ -277,7 +299,12 @@ async function avisos(db) {
       enlace: tel ? `https://wa.me/${tel}?text=${encodeURIComponent(mensaje)}` : '',
     };
   });
-  return json({ hoy, avisos: lista });
+  const ayer = diaAnterior(hoy);
+  const { results: faltan } = await db
+    .prepare('SELECT id, nombre FROM usuarios u WHERE activo = 1 AND pass_hash IS NOT NULL AND NOT EXISTS (SELECT 1 FROM reportes r WHERE r.vendedor = u.id AND r.fecha = ?1) ORDER BY nombre')
+    .bind(ayer)
+    .all();
+  return json({ hoy, avisos: lista, ayer, sinReporte: faltan });
 }
 
 // ---------- vendedores (admin) ----------
@@ -334,7 +361,6 @@ function csv(filas, columnas) {
 }
 
 async function exportar(db, q) {
-  // Filtra por el jueves de cada semana, igual que el mes del panel
   const desde = esFecha(q.get('desde')) ? q.get('desde') : '0000-01-01';
   const hasta = esFecha(q.get('hasta')) ? q.get('hasta') : '9999-12-31';
   const vendedor = texto(q.get('vendedor'), 40).toLowerCase();
@@ -343,10 +369,10 @@ async function exportar(db, q) {
   if (vendedor) { args.push(vendedor); extra = ' AND r.vendedor = ?3'; }
   const { results: reportes } = await db
     .prepare(
-      `SELECT r.id, r.vendedor, u.nombre AS vendedor_nombre, r.semana, r.anio, r.mes, r.conversaciones, r.cotizaciones,
+      `SELECT r.id, r.vendedor, u.nombre AS vendedor_nombre, r.fecha, r.semana, r.anio, r.mes, r.conversaciones, r.cotizaciones,
         r.ventas, r.monto, r.notas, r.creado, r.actualizado
        FROM reportes r LEFT JOIN usuarios u ON u.id = r.vendedor
-       WHERE date(r.semana, '+3 days') BETWEEN ?1 AND ?2${extra} ORDER BY r.semana, r.vendedor`
+       WHERE r.fecha BETWEEN ?1 AND ?2${extra} ORDER BY r.fecha, r.vendedor`
     )
     .bind(...args)
     .all();
@@ -364,7 +390,7 @@ async function exportar(db, q) {
     const esPend = formato === 'csv-pendientes';
     const cuerpoCsv = esPend
       ? csv(pendientes, ['vendedor_nombre', 'cliente', 'telefono', 'fecha', 'estado', 'nota', 'creado'])
-      : csv(reportes, ['vendedor_nombre', 'semana', 'anio', 'mes', 'conversaciones', 'cotizaciones', 'ventas', 'monto', 'notas', 'actualizado']);
+      : csv(reportes, ['vendedor_nombre', 'fecha', 'semana', 'anio', 'mes', 'conversaciones', 'cotizaciones', 'ventas', 'monto', 'notas', 'actualizado']);
     return new Response(cuerpoCsv, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
@@ -404,6 +430,7 @@ export async function onRequest({ request, env, params, data }) {
   if (ruta === 'reporte' && metodo === 'PUT') return guardarReporte(db, usuario, await cuerpo(request));
   if (ruta === 'reporte' && metodo === 'DELETE') return borrarReporte(db, usuario, q);
   if (ruta === 'pendientes' && metodo === 'GET') return listarPendientes(db, usuario, q);
+  if (ruta === 'pendiente' && metodo === 'POST') return nuevoPendiente(db, usuario, await cuerpo(request));
   if (ruta === 'pendiente' && metodo === 'PATCH') return cambiarPendiente(db, usuario, await cuerpo(request));
 
   if (usuario.admin) {

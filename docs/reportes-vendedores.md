@@ -1,12 +1,14 @@
 # Reportes de vendedores
 
-Formulario semanal y panel para los vendedores que atienden por WhatsApp Business en su celular y no usan ParrotCRM. Se publica en **https://stroitsurfaces.com/reportes-vendedores/** (fuera de buscadores por `robots.txt` y `X-Robots-Tag`).
+Reporte diario y panel para los vendedores que atienden por WhatsApp Business en su celular y no usan ParrotCRM. Se publica en **https://stroitsurfaces.com/reportes-vendedores/** (fuera de buscadores por `robots.txt` y `X-Robots-Tag`).
 
 ## Qué hace
 
-- **Reporte**: cada semana el vendedor captura conversaciones atendidas, cotizaciones enviadas, ventas cerradas, monto vendido, notas y la lista de clientes para recontactar (nombre, teléfono, fecha de recontacto y nota). Hay un reporte por vendedor y semana: si vuelve a guardar la misma semana, se actualiza.
-- **Panel**: totales por año y mes (conversaciones, cotizaciones, ventas, % de cierre y monto) y la lista de semanas, con Abrir y Eliminar. Una semana cuenta en el mes de su jueves (regla ISO): la del 30 nov al 6 dic cuenta en diciembre.
-- **Recontactos**: pendientes agrupados en Atrasados, Hoy y Próximos, con botón de WhatsApp al cliente, cambio de fecha y Hecho.
+- **Reporte del día**: cada mañana el vendedor captura lo del día anterior (el formulario ya trae ayer; el lunes trae el sábado): conversaciones atendidas, cotizaciones enviadas, ventas cerradas, monto vendido, notas y clientes para recontactar (nombre, teléfono, fecha de recontacto y nota). Hay un reporte por vendedor y día: si vuelve a guardar el mismo día, se actualiza. No se pueden reportar días futuros.
+- **Panel**: totales por año y mes (conversaciones, cotizaciones, ventas, % de cierre y monto), resumen por semana y la lista de días, con Abrir y Eliminar.
+- **Recontactos**: pendientes agrupados en Atrasados, Hoy y Próximos, con botón de WhatsApp al cliente, cambio de fecha y Hecho. "+ Nuevo recontacto" agrega uno al momento, sin esperar al reporte.
+- **Sin reporte de ayer** (admin, en Recontactos): quién con contraseña activa no ha capturado el día anterior.
+- Tip para capturar en un minuto sin conectar WhatsApp: usar etiquetas de WhatsApp Business (Nuevo, Cotizado, Vendido, Recontactar) durante el día y contarlas en la mañana.
 - **Permisos**: cada vendedor entra con su usuario y solo ve y cambia lo suyo. El administrador (usuario `admin`) ve todo, filtra por vendedor, captura por cualquiera, descarga CSV y administra vendedores.
 - **Avisos de hoy** (solo admin, en Recontactos): por vendedor, un mensaje corto con sus recontactos de hoy y atrasados, listo para mandarse con "Enviar por WhatsApp" (enlace wa.me a su número) o "Copiar".
 
@@ -32,7 +34,7 @@ curl -H "Authorization: Bearer $REPORTES_API_TOKEN" \
   "https://stroitsurfaces.com/reportes-vendedores/api/export?desde=2026-12-01&hasta=2026-12-31"
 ```
 
-- Parámetros: `desde`, `hasta` (fechas; filtran por el jueves de cada semana), `vendedor` (usuario), `formato` (`json` por defecto, `csv` para reportes, `csv-pendientes` para recontactos).
+- Parámetros: `desde`, `hasta` (fechas del día reportado), `vendedor` (usuario), `formato` (`json` por defecto, `csv` para reportes, `csv-pendientes` para recontactos).
 - El JSON trae `reportes` (del periodo) y `pendientes` (todos, con su estado).
 - Sin token, también funciona con la sesión del admin (los enlaces "Descargar CSV" del panel).
 

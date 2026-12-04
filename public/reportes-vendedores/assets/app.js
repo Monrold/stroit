@@ -42,6 +42,15 @@
     var l = lunes(s), dom = sumarDias(l, 6);
     return corta(l) + ' al ' + corta(dom) + ' ' + dom.slice(0, 4);
   }
+  var DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  function diaLargo(s) {
+    var d = new Date(s + 'T00:00:00Z');
+    return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' de ' + MESES[d.getUTCMonth()].toLowerCase();
+  }
+  function diaAnterior(s) {
+    var d = sumarDias(s, -1);
+    return new Date(d + 'T00:00:00Z').getUTCDay() === 0 ? sumarDias(d, -1) : d;
+  }
   function hoyLocal() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function telWa(t) { var d = String(t || '').replace(/\D/g, ''); return d.length === 10 ? '52' + d : d; }
   function setStatus(el, msg, tipo) { el.textContent = msg || ''; el.className = 'status' + (tipo ? ' ' + tipo : ''); }
@@ -89,21 +98,21 @@
 
   var pedido = 0;
   function cargarSemana() {
-    var semana = form.semana.value;
-    var mesCuenta = semana ? MESES[Number(sumarDias(lunes(semana), 3).slice(5, 7)) - 1].toLowerCase() : '';
-    $('semana-txt').textContent = semana ? 'Semana del ' + rangoSemana(semana) + ' · cuenta en ' + mesCuenta : '';
+    var fecha = form.fecha.value;
+    var h = hoy || hoyLocal();
+    $('fecha-txt').textContent = fecha ? (fecha === h ? 'Hoy, ' : fecha === sumarDias(h, -1) ? 'Ayer, ' : '') + diaLargo(fecha) : '';
     var v = vendedorForm();
-    if (!semana || !v) { llenar(null, []); return; }
+    if (!fecha || !v) { llenar(null, []); return; }
     var n = ++pedido;
-    api('reporte?semana=' + semana + '&vendedor=' + encodeURIComponent(v)).then(function (d) {
+    api('reporte?fecha=' + fecha + '&vendedor=' + encodeURIComponent(v)).then(function (d) {
       if (n === pedido) llenar(d.reporte, d.pendientes);
     }).catch(function (e) { setStatus(statusR, e.message, 'err'); });
   }
-  form.semana.addEventListener('change', cargarSemana);
+  form.fecha.addEventListener('change', cargarSemana);
   form.vendedor.addEventListener('change', cargarSemana);
 
   $('limpiar').addEventListener('click', function () {
-    form.semana.value = lunes(hoy || hoyLocal());
+    form.fecha.value = diaAnterior(hoy || hoyLocal());
     setStatus(statusR, '');
     cargarSemana();
   });
@@ -128,7 +137,7 @@
       method: 'PUT',
       body: {
         vendedor: form.vendedor.value,
-        semana: form.semana.value,
+        fecha: form.fecha.value,
         conversaciones: form.conversaciones.value,
         cotizaciones: form.cotizaciones.value,
         ventas: form.ventas.value,
@@ -138,7 +147,7 @@
       }
     }).then(function (d) {
       llenar(d.reporte, d.pendientes);
-      setStatus(statusR, 'Reporte guardado (semana del ' + rangoSemana(d.reporte.semana) + ').', 'ok');
+      setStatus(statusR, 'Reporte del ' + diaLargo(d.reporte.fecha) + ' guardado.', 'ok');
     }).catch(function (e) {
       setStatus(statusR, e.message, 'err');
     }).then(function () { btn.disabled = false; });
@@ -146,7 +155,7 @@
 
   function abrirReporte(r) {
     if (yo.admin) form.vendedor.value = r.vendedor;
-    form.semana.value = r.semana;
+    form.fecha.value = r.fecha;
     setStatus(statusR, '');
     mostrar('reporte');
     cargarSemana();
@@ -189,12 +198,19 @@
       if (yo.admin) {
         var pv = $('por-vendedor');
         pv.innerHTML = d.porVendedor.length && !fVend.value
-          ? '<h3>Por vendedor</h3><div class="tabla-scroll"><table><thead><tr><th>Vendedor</th><th>Semanas</th><th>Conv.</th><th>Cotiz.</th><th>Ventas</th><th>Cierre</th><th>Monto</th></tr></thead><tbody>' +
+          ? '<h3>Por vendedor</h3><div class="tabla-scroll"><table><thead><tr><th>Vendedor</th><th>Días</th><th>Conv.</th><th>Cotiz.</th><th>Ventas</th><th>Cierre</th><th>Monto</th></tr></thead><tbody>' +
             d.porVendedor.map(function (v) {
               return '<tr><td>' + esc(v.nombre) + '</td><td>' + v.reportes + '</td><td>' + num(v.conversaciones) + '</td><td>' + num(v.cotizaciones) + '</td><td>' + num(v.ventas) + '</td><td>' + pct(v.ventas, v.conversaciones) + '</td><td>' + dinero(v.monto) + '</td></tr>';
             }).join('') + '</tbody></table></div>'
           : '';
       }
+
+      $('por-semana').innerHTML = d.porSemana.length
+        ? '<h3>Por semana</h3><div class="tabla-scroll"><table><thead><tr><th>Semana</th><th>Días</th><th>Conv.</th><th>Cotiz.</th><th>Ventas</th><th>Monto</th></tr></thead><tbody>' +
+          d.porSemana.map(function (w) {
+            return '<tr><td>' + esc(corta(w.semana) + ' – ' + corta(sumarDias(w.semana, 6))) + '</td><td>' + w.dias + '</td><td>' + num(w.conversaciones) + '</td><td>' + num(w.cotizaciones) + '</td><td>' + num(w.ventas) + '</td><td>' + dinero(w.monto) + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : '';
 
       lista.innerHTML = '';
       if (!d.reportes.length) {
@@ -204,14 +220,14 @@
       d.reportes.forEach(function (r) {
         var li = document.createElement('li');
         li.innerHTML =
-          '<div class="l-main"><div class="l-top">' + (yo.admin ? esc(r.vendedor_nombre || r.vendedor) + ' · ' : '') + 'Semana del ' + esc(rangoSemana(r.semana)) + '</div>' +
+          '<div class="l-main"><div class="l-top">' + (yo.admin ? esc(r.vendedor_nombre || r.vendedor) + ' · ' : '') + esc(diaLargo(r.fecha)) + '</div>' +
           '<div class="l-sub">' + pl(r.conversaciones, 'conversación', 'conversaciones') + ' · ' + pl(r.cotizaciones, 'cotización', 'cotizaciones') + ' · ' + pl(r.ventas, 'venta', 'ventas') + ' · ' + dinero(r.monto) +
           (r.recontactos ? ' · ' + r.recontactos + ' por recontactar' : '') + '</div>' +
           (r.notas ? '<div class="l-sub">' + esc(r.notas) + '</div>' : '') + '</div>' +
           '<div class="l-acc"><button class="mini" data-a="abrir">Abrir</button><button class="mini peligro" data-a="borrar">Eliminar</button></div>';
         li.querySelector('[data-a=abrir]').addEventListener('click', function () { abrirReporte(r); });
         li.querySelector('[data-a=borrar]').addEventListener('click', function () {
-          if (!confirm('¿Eliminar el reporte de la semana del ' + rangoSemana(r.semana) + (r.recontactos ? ' y sus ' + r.recontactos + ' recontactos' : '') + '?')) return;
+          if (!confirm('¿Eliminar el reporte del ' + diaLargo(r.fecha) + (r.recontactos ? ' y sus ' + r.recontactos + ' recontactos' : '') + '?')) return;
           api('reporte?id=' + r.id, { method: 'DELETE' }).then(cargarPanel).catch(function (e) { alert(e.message); });
         });
         lista.appendChild(li);
@@ -297,14 +313,36 @@
   }
   [pEstado, pVend].forEach(function (s) { s.addEventListener('change', cargarRecontactos); });
 
+  var formP = $('form-pend');
+  var statusP = $('status-pend');
+  formP.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var btn = formP.querySelector('button[type=submit]');
+    btn.disabled = true;
+    api('pendiente', {
+      method: 'POST',
+      body: { vendedor: formP.vendedor.value, cliente: formP.cliente.value, telefono: formP.telefono.value, fecha: formP.fecha.value, nota: formP.nota.value }
+    }).then(function () {
+      setStatus(statusP, formP.cliente.value + ' agregado.', 'ok');
+      var v = formP.vendedor.value;
+      formP.reset();
+      formP.vendedor.value = v;
+      formP.fecha.value = sumarDias(hoy || hoyLocal(), 1);
+      cargarRecontactos();
+    }).catch(function (e) { setStatus(statusP, e.message, 'err'); }).then(function () { btn.disabled = false; });
+  });
+
   function cargarAvisos() {
     var box = $('avisos');
     api('avisos').then(function (d) {
+      var falta = d.sinReporte && d.sinReporte.length
+        ? '<p class="falta">Sin reporte del ' + esc(diaLargo(d.ayer)) + ': ' + d.sinReporte.map(function (v) { return esc(v.nombre); }).join(', ') + '.</p>'
+        : '';
       if (!d.avisos.length) {
-        box.innerHTML = '<div class="avisos-box"><h3>Avisos de hoy</h3><p class="hint-c">Nadie tiene recontactos para hoy ni atrasados.</p></div>';
+        box.innerHTML = '<div class="avisos-box"><h3>Avisos de hoy</h3>' + falta + '<p class="hint-c">Nadie tiene recontactos para hoy ni atrasados.</p></div>';
         return;
       }
-      box.innerHTML = '<div class="avisos-box"><h3>Avisos de hoy</h3><p class="hint-c">Manda a cada vendedor su lista de recontactos de hoy y atrasados.</p><ul class="lista" id="avisos-lista"></ul></div>';
+      box.innerHTML = '<div class="avisos-box"><h3>Avisos de hoy</h3>' + falta + '<p class="hint-c">Manda a cada vendedor su lista de recontactos de hoy y atrasados.</p><ul class="lista" id="avisos-lista"></ul></div>';
       var ul = $('avisos-lista');
       d.avisos.forEach(function (a) {
         var li = document.createElement('li');
@@ -401,7 +439,9 @@
     }
     opcionesAnio([]);
     fMes.value = String(Number(hoy.slice(5, 7)));
-    form.semana.value = lunes(hoy);
+    form.fecha.value = diaAnterior(hoy);
+    form.fecha.max = hoy;
+    formP.fecha.value = sumarDias(hoy, 1);
     cargarSemana();
     var inicial = (location.hash || '').slice(1);
     if (['panel', 'recontactos'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);

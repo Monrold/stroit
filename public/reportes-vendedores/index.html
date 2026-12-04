@@ -31,21 +31,22 @@
   <!-- REPORTE SEMANAL -->
   <section class="panel" data-vista="reporte">
     <form id="form-reporte" autocomplete="off">
-      <h2>Reporte semanal</h2>
+      <h2>Reporte del día</h2>
+      <p class="hint-c">Cada mañana, captura lo que atendiste el día anterior. Toma un minuto.</p>
       <label class="solo-admin" hidden>Vendedor<select name="vendedor" class="sel-vendedor"></select></label>
-      <label>Semana<input name="semana" type="date" required></label>
-      <p class="hint" id="semana-txt"></p>
-      <p class="editando" id="editando" hidden>Ya hay un reporte de esta semana. Lo que guardes lo actualiza.</p>
+      <label>Día que reportas<input name="fecha" type="date" required></label>
+      <p class="hint" id="fecha-txt"></p>
+      <p class="editando" id="editando" hidden>Ya hay un reporte de este día. Lo que guardes lo actualiza.</p>
       <div class="grid2">
         <label>Conversaciones atendidas<input name="conversaciones" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
         <label>Cotizaciones enviadas<input name="cotizaciones" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
         <label>Ventas cerradas<input name="ventas" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
         <label>Monto vendido (MXN)<input name="monto" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00"></label>
       </div>
-      <label>Notas de la semana<textarea name="notas" rows="3" placeholder="Qué funcionó, objeciones, proyectos grandes…"></textarea></label>
+      <label>Notas (opcional)<textarea name="notas" rows="2" placeholder="Proyecto grande, objeción, algo a destacar…"></textarea></label>
 
       <h3>Clientes para recontactar</h3>
-      <p class="hint-c">Quién quedó pendiente y cuándo volver a escribirle.</p>
+      <p class="hint-c">Quién quedó pendiente y cuándo volver a escribirle. También puedes agregarlos al momento en Recontactos.</p>
       <div id="lista-pend" class="pend-form"></div>
       <button type="button" class="btn-sec" id="add-pend">+ Agregar cliente</button>
 
@@ -69,7 +70,8 @@
     </div>
     <div class="kpis" id="kpis"></div>
     <div id="por-vendedor" class="solo-admin" hidden></div>
-    <h3>Semanas</h3>
+    <div id="por-semana"></div>
+    <h3>Días</h3>
     <ul class="lista" id="lista-reportes"></ul>
     <div class="descargas solo-admin" hidden>
       <a id="dl-reportes" href="#">Descargar reportes (CSV)</a>
@@ -91,6 +93,20 @@
         <select id="p-vendedor" class="sel-vendedor solo-admin" aria-label="Vendedor" hidden></select>
       </div>
     </div>
+    <details class="nuevo-pend" id="nuevo-pend">
+      <summary>+ Nuevo recontacto</summary>
+      <form id="form-pend" autocomplete="off">
+        <label class="solo-admin" hidden>Vendedor<select name="vendedor" class="sel-vendedor"></select></label>
+        <div class="grid2">
+          <label>Cliente<input name="cliente" required></label>
+          <label>Teléfono<input name="telefono" inputmode="tel"></label>
+          <label>Recontactar el<input name="fecha" type="date" required></label>
+          <label>Nota<input name="nota" placeholder="Qué le interesa"></label>
+        </div>
+        <div class="actions"><button type="submit" class="primary">Agregar</button></div>
+        <p class="status" id="status-pend" role="status"></p>
+      </form>
+    </details>
     <div id="lista-recontactos"></div>
   </section>
 
