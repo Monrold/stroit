@@ -22,7 +22,8 @@
   <a class="salir" href="salir">Salir</a>
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="subir" aria-selected="true">Subir chats</button>
-    <button role="tab" data-tab="recontactos" aria-selected="false">Clientes</button>
+    <button role="tab" data-tab="recontactos" aria-selected="false">Recontactos</button>
+    <button role="tab" data-tab="clientes" aria-selected="false">Clientes</button>
     <button role="tab" data-tab="panel" aria-selected="false">Panel</button>
     <button role="tab" data-tab="graficas" aria-selected="false">Gráficas</button>
     <button role="tab" data-tab="vendedores" aria-selected="false" class="solo-admin" hidden>Vendedores</button>
@@ -156,25 +157,48 @@
   </section>
 
   <!-- RECONTACTOS -->
+  <!-- RECONTACTOS: a quién escribirle -->
   <section class="panel ancho" data-vista="recontactos" hidden>
-    <div id="avisos" class="solo-admin" hidden></div>
-    <div class="panel-head">
-      <h2>Clientes</h2>
+    <div class="pag-cab recon">
+      <div><h2>Recontactos</h2><p>A quién escribirle: primero los atrasados, luego los de hoy.</p></div>
       <div class="filtros">
-        <select id="p-vista" aria-label="Ver">
-          <option value="fecha">Por fecha de recontacto</option>
-          <option value="etapa">Por etapa</option>
-        </select>
-        <select id="p-estado" aria-label="Estado">
-          <option value="pendiente">Activos</option>
-          <option value="hecho">Cerrados y hechos</option>
-          <option value="todos">Todos</option>
-        </select>
         <select id="p-vendedor" class="sel-vendedor solo-admin" aria-label="Vendedor" hidden></select>
       </div>
     </div>
+    <div id="avisos" class="solo-admin" hidden></div>
+    <div id="lista-recontactos"></div>
+  </section>
+
+  <!-- CLIENTES: todos los que se van guardando, con buscador y filtros -->
+  <section class="panel ancho" data-vista="clientes" hidden>
+    <div class="pag-cab clis">
+      <div><h2>Clientes</h2><p>Todos tus clientes guardados. Búscalos por nombre o teléfono, o por el día, la semana o el mes en que escribieron.</p></div>
+    </div>
+    <div class="c-filtros">
+      <input id="c-buscar" type="search" placeholder="Buscar nombre o teléfono" aria-label="Buscar">
+      <select id="c-periodo" aria-label="Periodo">
+        <option value="todo">Todas las fechas</option>
+        <option value="dia">Por día</option>
+        <option value="semana">Por semana</option>
+        <option value="mes">Por mes</option>
+      </select>
+      <select id="c-base" aria-label="Fecha de">
+        <option value="ultimo">Último mensaje</option>
+        <option value="llegada">Primer mensaje</option>
+      </select>
+      <select id="c-etapa" aria-label="Etapa"></select>
+      <select id="c-vendedor" class="sel-vendedor solo-admin" aria-label="Vendedor" hidden></select>
+    </div>
+    <div class="c-nav" id="c-nav" hidden>
+      <button type="button" class="mini" id="c-ant" aria-label="Anterior">‹</button>
+      <input type="date" id="c-fecha" aria-label="Fecha">
+      <button type="button" class="mini" id="c-sig" aria-label="Siguiente">›</button>
+      <span id="c-rango"></span>
+    </div>
+    <p class="c-total" id="c-total"></p>
+    <div id="lista-clientes"></div>
     <details class="nuevo-pend" id="nuevo-pend">
-      <summary>+ Nuevo cliente</summary>
+      <summary>+ Agregar cliente sin chat</summary>
       <form id="form-pend" autocomplete="off">
         <label class="solo-admin" hidden>Vendedor<select name="vendedor" class="sel-vendedor"></select></label>
         <div class="grid2">
@@ -189,7 +213,12 @@
         <p class="status" id="status-pend" role="status"></p>
       </form>
     </details>
-    <div id="lista-recontactos"></div>
+  </section>
+
+  <!-- FICHA DEL CLIENTE (se abre al tocar un cliente de la lista) -->
+  <section class="panel ancho ficha" data-vista="cliente" hidden>
+    <a href="#recontactos" class="volver" id="volver-clientes">← Volver</a>
+    <div id="ficha"></div>
   </section>
 
   <!-- VENDEDORES (admin) -->
@@ -229,6 +258,7 @@
 <div class="tour" id="tour" hidden>
   <div class="tour-paso" id="tour-paso"></div>
   <p id="tour-texto"></p>
+  <div class="tour-ilus" id="tour-ilus" hidden></div>
   <div class="tour-acc"><button type="button" class="mini" id="tour-salir">Salir</button><span><button type="button" class="mini" id="tour-atras">Atrás</button> <button type="button" class="mini neg" id="tour-sig">Siguiente</button></span></div>
 </div>
 <script src="assets/chats.js"></script>

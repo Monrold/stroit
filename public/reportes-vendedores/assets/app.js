@@ -68,18 +68,26 @@
 
   // ---------- pestañas ----------
   var tabs = document.querySelectorAll('.tabs button');
-  function mostrar(tab) {
-    tabs.forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); });
+  var vistaActual = 'subir';
+  function mostrar(tab, sinHash) {
+    vistaActual = tab;
+    var tabSel = tab === 'cliente' ? fichaOrigen : tab;
+    tabs.forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === tabSel)); });
     document.querySelectorAll('[data-vista]').forEach(function (s) { s.hidden = s.dataset.vista !== tab; });
     if (tab === 'panel') cargarPanel();
     if (tab === 'graficas') cargarGraficas();
     if (tab === 'reporte') cargarSemana();
     if (tab === 'recontactos') cargarRecontactos();
+    if (tab === 'clientes') cargarClientes();
     if (tab === 'vendedores') cargarVendedores();
-    try { history.replaceState(null, '', '#' + tab); } catch (e) { /* nada */ }
+    if (!sinHash) { try { history.replaceState(null, '', '#' + tab); } catch (e) { /* nada */ } }
   }
   tabs.forEach(function (b) { b.addEventListener('click', function () { mostrar(b.dataset.tab); }); });
   document.getElementById('volver-panel').addEventListener('click', function (ev) { ev.preventDefault(); mostrar('panel'); });
+  document.getElementById('volver-clientes').addEventListener('click', function (ev) {
+    ev.preventDefault();
+    if (fichaConHistorial && vistaActual === 'cliente') history.back(); else volverALista();
+  });
   document.getElementById('ir-reporte').addEventListener('click', function () { mostrar('reporte'); });
 
   // ---------- formulario de reporte ----------
@@ -449,7 +457,7 @@
   });
 
   // ---------- clientes (recontactos y etapas) ----------
-  var pEstado = $('p-estado'), pVend = $('p-vendedor'), pVista = $('p-vista');
+  var pVend = $('p-vendedor');
   function etapa(id) {
     var l = (yo && yo.etapas) || [];
     for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
@@ -485,44 +493,113 @@
     }).catch(function (er) { chat.innerHTML = '<p class="status err">' + esc(er.message) + '</p>'; });
   }
 
-  function itemCliente(p) {
+  // Fila de la lista: compacta; al tocarla abre la ficha del cliente en su propia página
+  var clienteSel = null;
+  try { clienteSel = Number(sessionStorage.getItem('cliente-sel')) || null; } catch (e) { /* nada */ }
+  function seleccionar(id) {
+    clienteSel = id;
+    try { sessionStorage.setItem('cliente-sel', String(id)); } catch (e) { /* nada */ }
+    document.querySelectorAll('li.cli').forEach(function (li) {
+      li.classList.toggle('sel', Number(li.dataset.id) === id);
+    });
+  }
+  function revisando(p) { return p.estado !== 'hecho' && !p.analizado && p.por_analizar; }
+  function textoFecha(p) { return p.estado === 'hecho' ? 'Hecho' : revisando(p) ? 'Por revisar' : corta(p.fecha); }
+  function itemCliente(p, origen) {
     var li = document.createElement('li');
-    li.className = 'cli';
+    li.className = 'cli' + (p.id === clienteSel ? ' sel' : '');
+    li.dataset.id = p.id;
+    li.tabIndex = 0;
+    li.setAttribute('role', 'button');
+    var e = etapa(p.etapa);
+    var sub = [yo.admin ? (p.vendedor_nombre || p.vendedor) : '', p.interes || p.nota].filter(Boolean).map(esc).join(' · ');
+    li.innerHTML =
+      '<div class="c-nombre"><b>' + esc(p.cliente) + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>' +
+      '<div class="c-etapa"><span class="etq etq-' + esc(p.etapa) + '">' + esc(e.nombre) + '</span></div>' +
+      '<div class="c-fecha"><span class="r-fecha">' + esc(textoFecha(p)) + '</span></div>' +
+      '<div class="c-ult">' + (p.ultimo_mensaje ? esc(horaCorta(p.ultimo_mensaje)) : '') + '</div>' +
+      '<div class="c-ir" aria-hidden="true">›</div>';
+    function abrir() { abrirCliente(p, false, origen); }
+    li.addEventListener('click', abrir);
+    li.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); } });
+    return li;
+  }
+
+  // Ficha del cliente: página aparte con todo lo que se puede hacer con él
+  var fichaActual = null, fichaConHistorial = false, fichaOrigen = 'recontactos';
+  function abrirCliente(p, sinHistorial, origen) {
+    fichaOrigen = origen || fichaOrigen;
+    $('volver-clientes').textContent = '← ' + (fichaOrigen === 'clientes' ? 'Clientes' : 'Recontactos');
+    seleccionar(p.id);
+    fichaActual = p;
+    mostrar('cliente', true);
+    fichaConHistorial = false;
+    if (!sinHistorial) { try { history.pushState(null, '', '#cliente/' + p.id); fichaConHistorial = true; } catch (e) { /* nada */ } }
+    pintarFicha(p);
+    window.scrollTo(0, 0);
+  }
+  function volverALista() {
+    fichaConHistorial = false;
+    mostrar(fichaOrigen);
+    setTimeout(function () {
+      var li = document.querySelector('[data-vista=' + fichaOrigen + '] li.cli.sel');
+      if (li) li.scrollIntoView({ block: 'center' });
+    }, 400);
+  }
+
+  function pintarFicha(p) {
+    var cont = $('ficha');
     var tel = telWa(p.telefono);
     var e = etapa(p.etapa);
-    li.innerHTML =
-      '<div class="cli-fila"><div class="l-main"><div class="l-top">' + esc(p.cliente) +
-      (p.estado !== 'hecho' && !p.analizado && p.por_analizar ? '' : '<span class="r-fecha">' + esc(p.estado === 'hecho' ? 'Hecho' : corta(p.fecha)) + '</span>') +
-      '<span class="etq etq-' + esc(p.etapa) + '">' + esc(e.nombre) + '</span></div>' +
-      '<div class="l-sub">' + [yo.admin ? (p.vendedor_nombre || p.vendedor) : '', p.interes, p.telefono,
-        p.ultimo_mensaje ? 'último mensaje ' + horaCorta(p.ultimo_mensaje) : ''].filter(Boolean).map(esc).join(' · ') + '</div>' +
-      (p.resumen ? '<div class="l-sub">' + esc(p.resumen) + '</div>' : (p.nota ? '<div class="l-sub">' + esc(p.nota) + '</div>' : '')) +
-      (p.por_analizar ? '<div class="l-sub espera">Claude lo revisa ' + proximaRevision() + (p.analizado ? '' : ' y le pone fecha de recontacto') + '</div>' : '') +
-      '</div>' +
-      '<div class="l-acc">' +
+    var atrasado = p.estado !== 'hecho' && !revisando(p) && hoy && p.fecha < hoy;
+    var datos = [
+      ['Recontactar', textoFecha(p)],
+      ['Teléfono', p.telefono || ''],
+      yo.admin ? ['Vendedor', p.vendedor_nombre || p.vendedor] : null,
+      ['Le interesa', p.interes || ''],
+      ['Último mensaje', p.ultimo_mensaje ? horaCorta(p.ultimo_mensaje) : '']
+    ].filter(function (d) { return d && d[1]; });
+    cont.innerHTML =
+      '<div class="f-cab"><h2>' + esc(p.cliente) + '</h2><span class="etq etq-' + esc(p.etapa) + '">' + esc(e.nombre) + '</span>' +
+      (atrasado ? '<span class="r-fecha atras">Atrasado</span>' : '') + '</div>' +
+      '<dl class="f-datos">' + datos.map(function (d) { return '<div><dt>' + esc(d[0]) + '</dt><dd>' + esc(d[1]) + '</dd></div>'; }).join('') + '</dl>' +
+      (p.resumen ? '<p class="f-resumen">' + esc(p.resumen) + '</p>' : (p.nota ? '<p class="f-resumen">' + esc(p.nota) + '</p>' : '')) +
+      (p.por_analizar ? '<p class="l-sub espera">Claude lo revisa ' + proximaRevision() + (p.analizado ? '' : ' y le pone fecha de recontacto') + '</p>' : '') +
+      '<div class="f-acc">' +
       (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '">WhatsApp</a>' : '') +
-      '<select class="sel-etapa" aria-label="Etapa">' + selectEtapas(p.etapa) + '</select>' +
+      '<label class="f-campo">Etapa<select class="sel-etapa">' + selectEtapas(p.etapa) + '</select></label>' +
       (p.estado === 'hecho'
         ? '<button class="mini" data-a="reabrir">Reabrir</button>'
-        : '<input type="date" class="r-fecha-in" value="' + esc(p.fecha) + '" aria-label="Fecha de recontacto"><button class="mini neg" data-a="hecho">Hecho</button>') +
-      '<button class="mini" data-a="det">' + (p.mensajes ? 'Chat' : 'Más') + '</button>' +
-      '</div></div>' +
-      '<div class="cli-paso" hidden></div>' +
-      '<div class="cli-det" hidden></div>';
+        : '<label class="f-campo">Recontactar el<input type="date" class="r-fecha-in" value="' + esc(p.fecha) + '"></label><button class="mini neg" data-a="hecho">Hecho</button>') +
+      '</div>' +
+      '<div class="cli-paso" hidden></div><p class="status f-status"></p>' +
+      '<div class="sug-box"></div>' +
+      '<div class="chat-box"></div>' +
+      '<details class="f-editar"><summary>Editar nombre o teléfono</summary><form class="det-editar">' +
+      '<input name="cliente" placeholder="Nombre del cliente" value="' + esc(p.cliente) + '">' +
+      '<input name="telefono" type="tel" inputmode="tel" placeholder="Teléfono (opcional)" value="' + esc(p.telefono || '') + '">' +
+      '<button class="mini" type="submit">Guardar</button><p class="status"></p></form></details>' +
+      '<div class="det-acc"><button class="mini peligro" data-a="borrar">Eliminar cliente</button></div>';
 
-    var paso = li.querySelector('.cli-paso');
-    var det = li.querySelector('.cli-det');
-    var sel = li.querySelector('.sel-etapa');
-
+    var paso = cont.querySelector('.cli-paso');
+    var stF = cont.querySelector('.f-status');
+    var sel = cont.querySelector('.sel-etapa');
     function patch(cambios) {
       cambios.id = p.id;
       return api('pendiente', { method: 'PATCH', body: cambios });
     }
-    function cambiar(cambios) { patch(cambios).then(cargarRecontactos).catch(function (er) { alert(er.message); }); }
+    // Guarda y vuelve a pintar la ficha con el cambio
+    function cambiar(cambios, alTerminar) {
+      setStatus(stF, 'Guardando…');
+      patch(cambios).then(function () {
+        Object.keys(cambios).forEach(function (k) { if (k !== 'id') p[k] = cambios[k]; });
+        if (alTerminar) alTerminar(); else pintarFicha(p);
+      }).catch(function (er) { setStatus(stF, er.message, 'err'); });
+    }
     var b;
-    if ((b = li.querySelector('[data-a=hecho]'))) b.addEventListener('click', function () { cambiar({ estado: 'hecho' }); });
-    if ((b = li.querySelector('[data-a=reabrir]'))) b.addEventListener('click', function () { cambiar({ estado: 'pendiente' }); });
-    if ((b = li.querySelector('.r-fecha-in'))) b.addEventListener('change', function () { if (this.value) cambiar({ fecha: this.value }); });
+    if ((b = cont.querySelector('[data-a=hecho]'))) b.addEventListener('click', function () { cambiar({ estado: 'hecho' }, volverALista); });
+    if ((b = cont.querySelector('[data-a=reabrir]'))) b.addEventListener('click', function () { cambiar({ estado: 'pendiente' }); });
+    if ((b = cont.querySelector('.r-fecha-in'))) b.addEventListener('change', function () { if (this.value) cambiar({ fecha: this.value }); });
 
     // Corregir la etapa a mano (Perdido pide el motivo)
     sel.addEventListener('change', function () {
@@ -536,59 +613,58 @@
       paso.querySelector('[data-a=ok]').addEventListener('click', function () {
         var m = paso.querySelector('.motivo').value.trim();
         if (!m) { setStatus(st, 'Escribe el motivo.', 'err'); return; }
-        patch({ etapa: nueva.id, nota: (p.nota ? p.nota + ' · ' : '') + 'Motivo: ' + m })
-          .then(cargarRecontactos).catch(function (er) { setStatus(st, er.message, 'err'); });
+        cambiar({ etapa: nueva.id, nota: (p.nota ? p.nota + ' · ' : '') + 'Motivo: ' + m });
       });
     });
 
-    // Detalle: mensaje sugerido y últimos mensajes del chat
-    li.querySelector('[data-a=det]').addEventListener('click', function () {
-      if (!det.hidden) { det.hidden = true; return; }
-      det.hidden = false;
-      var puedeSugerir = p.mensajes && !(etapa(p.etapa) || {}).cierra;
-      det.innerHTML = (puedeSugerir ? '<div class="sug-box"></div>' : '') +
-        '<div class="chat-box"><p class="l-sub">Cargando chat…</p></div>' +
-        '<form class="det-editar"><input name="cliente" placeholder="Nombre del cliente" value="' + esc(p.cliente) + '">' +
-        '<input name="telefono" type="tel" inputmode="tel" placeholder="Teléfono (opcional)" value="' + esc(p.telefono || '') + '">' +
-        '<button class="mini" type="submit">Guardar nombre</button><p class="status"></p></form>' +
-        '<div class="det-acc"><button class="mini peligro" data-a="borrar">Eliminar cliente</button></div>';
-      if (puedeSugerir) pintarSugerido(det.querySelector('.sug-box'), p, tel);
-      var fe = det.querySelector('.det-editar');
-      fe.addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        var stE = fe.querySelector('.status');
-        if (!fe.cliente.value.trim()) { setStatus(stE, 'Escribe el nombre.', 'err'); return; }
-        patch({ cliente: fe.cliente.value, telefono: fe.telefono.value })
-          .then(cargarRecontactos).catch(function (er) { setStatus(stE, er.message, 'err'); });
-      });
-      det.querySelector('[data-a=borrar]').addEventListener('click', function () {
-        if (!confirm('¿Eliminar a ' + p.cliente + ' y su chat?')) return;
-        api('pendiente?id=' + p.id, { method: 'DELETE' }).then(cargarRecontactos).catch(function (er) { alert(er.message); });
-      });
-      var box = det.querySelector('.chat-box');
-      if (!p.mensajes) { box.innerHTML = ''; return; }
-      api('chat?pendiente=' + p.id + '&ultimos=40').then(function (d) {
-        box.innerHTML = '<div class="chat-top"><p class="l-sub">Últimos ' + d.mensajes.length + ' de ' + d.total + ' mensajes</p>' +
-          '<button type="button" class="mini" data-a="conv">Leer conversación completa</button></div><div class="chat">' +
-          d.mensajes.map(function (m) {
-            return '<div class="msg' + (m.yo ? ' yo' : '') + '">' + esc(m.texto) + '<small>' + esc(horaCorta(m.t)) + '</small></div>';
-          }).join('') + '</div>';
-        var c = box.querySelector('.chat');
-        c.scrollTop = c.scrollHeight;
-        box.querySelector('[data-a=conv]').addEventListener('click', function () { abrirConversacion(p); });
-      }).catch(function (er) { box.innerHTML = '<p class="status err">' + esc(er.message) + '</p>'; });
+    var puedeSugerir = p.mensajes && !(etapa(p.etapa) || {}).cierra;
+    if (puedeSugerir) pintarSugerido(cont.querySelector('.sug-box'), p, tel);
+    var fe = cont.querySelector('.det-editar');
+    fe.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var stE = fe.querySelector('.status');
+      if (!fe.cliente.value.trim()) { setStatus(stE, 'Escribe el nombre.', 'err'); return; }
+      patch({ cliente: fe.cliente.value, telefono: fe.telefono.value }).then(function () {
+        p.cliente = fe.cliente.value.trim(); p.telefono = fe.telefono.value.trim();
+        pintarFicha(p);
+      }).catch(function (er) { setStatus(stE, er.message, 'err'); });
     });
-    return li;
+    cont.querySelector('[data-a=borrar]').addEventListener('click', function () {
+      if (!confirm('¿Eliminar a ' + p.cliente + ' y su chat?')) return;
+      api('pendiente?id=' + p.id, { method: 'DELETE' }).then(volverALista).catch(function (er) { alert(er.message); });
+    });
+    var box = cont.querySelector('.chat-box');
+    if (!p.mensajes) return;
+    box.innerHTML = '<p class="l-sub">Cargando chat…</p>';
+    api('chat?pendiente=' + p.id + '&ultimos=40').then(function (d) {
+      if (fichaActual !== p) return;
+      box.innerHTML = '<div class="chat-top"><p class="l-sub">Últimos ' + d.mensajes.length + ' de ' + d.total + ' mensajes</p>' +
+        '<button type="button" class="mini" data-a="conv">Leer conversación completa</button></div><div class="chat">' +
+        d.mensajes.map(function (m) {
+          return '<div class="msg' + (m.yo ? ' yo' : '') + '">' + esc(m.texto) + '<small>' + esc(horaCorta(m.t)) + '</small></div>';
+        }).join('') + '</div>';
+      var c = box.querySelector('.chat');
+      c.scrollTop = c.scrollHeight;
+      box.querySelector('[data-a=conv]').addEventListener('click', function () { abrirConversacion(p); });
+    }).catch(function (er) { box.innerHTML = '<p class="status err">' + esc(er.message) + '</p>'; });
+  }
+  // Abrir una ficha desde el enlace (#cliente/123), por ejemplo al recargar
+  function abrirClientePorId(id, sinHistorial) {
+    return api('pendientes?estado=todos' + (yo.admin ? '&vendedor=' : '')).then(function (d) {
+      var p = d.pendientes.filter(function (x) { return x.id === id; })[0];
+      if (p) abrirCliente(p, sinHistorial); else mostrar('recontactos');
+    }).catch(function () { mostrar('recontactos'); });
   }
 
-  function grupo(titulo, clase, items) {
+  function grupo(titulo, clase, items, origen) {
     if (!items.length) return null;
     var div = document.createElement('div');
     div.className = 'grupo ' + clase;
-    div.innerHTML = '<h3>' + esc(titulo) + ' (' + items.length + ')</h3>';
+    div.innerHTML = (titulo ? '<h3>' + esc(titulo) + ' (' + items.length + ')</h3>' : '') +
+      '<div class="c-cols" aria-hidden="true"><span>Cliente</span><span>Etapa</span><span>Recontactar</span><span>Último mensaje</span><span></span></div>';
     var ul = document.createElement('ul');
-    ul.className = 'lista';
-    items.forEach(function (p) { ul.appendChild(itemCliente(p)); });
+    ul.className = 'lista tabla';
+    items.forEach(function (p) { ul.appendChild(itemCliente(p, origen || 'recontactos')); });
     div.appendChild(ul);
     return div;
   }
@@ -632,37 +708,102 @@ function pintarSugerido(box, p, tel) {
 
 function cargarRecontactos() {
     var cont = $('lista-recontactos');
-    var qs = 'estado=' + pEstado.value + (yo.admin ? '&vendedor=' + encodeURIComponent(pVend.value) : '');
+    var qs = 'estado=pendiente' + (yo.admin ? '&vendedor=' + encodeURIComponent(pVend.value) : '');
     api('pendientes?' + qs).then(function (d) {
       var h = d.hoy;
       cont.innerHTML = '';
       var lista = d.pendientes;
-      var grupos;
-      if (pVista.value === 'etapa') {
-        grupos = (yo.etapas || []).map(function (e) {
-          return grupo(e.nombre, 'etapa', lista.filter(function (p) { return p.etapa === e.id; }));
-        });
-      } else if (pEstado.value === 'hecho') {
-        grupos = [grupo('Cerrados y hechos', '', lista)];
-      } else {
-        var porRevisar = function (p) { return !p.analizado && p.por_analizar; };
-        var pend = lista.filter(function (p) { return p.estado === 'pendiente' && !porRevisar(p); });
-        grupos = [
-          grupo('Por revisar', 'revisar', lista.filter(function (p) { return p.estado === 'pendiente' && porRevisar(p); })),
-          grupo('Atrasados', 'atrasados', pend.filter(function (p) { return p.fecha < h; })),
-          grupo('Hoy', '', pend.filter(function (p) { return p.fecha === h; })),
-          grupo('Próximos', '', pend.filter(function (p) { return p.fecha > h; })),
-          grupo('Cerrados y hechos', '', lista.filter(function (p) { return p.estado === 'hecho'; }))
-        ];
-      }
-      grupos.forEach(function (g) { if (g) cont.appendChild(g); });
-      if (!cont.children.length) cont.innerHTML = '<ul class="lista"><li class="vacio">No hay clientes.</li></ul>';
+      var pend = lista.filter(function (p) { return !revisando(p); });
+      [
+        grupo('Atrasados', 'atrasados', pend.filter(function (p) { return p.fecha < h; })),
+        grupo('Hoy', 'hoy', pend.filter(function (p) { return p.fecha === h; })),
+        grupo('Próximos', '', pend.filter(function (p) { return p.fecha > h; })),
+        grupo('Por revisar', 'revisar', lista.filter(revisando))
+      ].forEach(function (g) { if (g) cont.appendChild(g); });
+      if (!cont.children.length) cont.innerHTML = '<ul class="lista"><li class="vacio">No tienes recontactos pendientes.</li></ul>';
     }).catch(function (e) {
       cont.innerHTML = '<ul class="lista"><li class="vacio">' + esc(e.message) + '</li></ul>';
     });
     if (yo.admin) cargarAvisos();
   }
-  [pEstado, pVend, pVista].forEach(function (s) { s.addEventListener('change', cargarRecontactos); });
+  pVend.addEventListener('change', cargarRecontactos);
+
+  // ---------- clientes: todos, con buscador y filtro por día, semana o mes ----------
+  var cBuscar = $('c-buscar'), cPeriodo = $('c-periodo'), cBase = $('c-base'), cEtapa = $('c-etapa'), cVend = $('c-vendedor'), cFecha = $('c-fecha');
+  var clientesTodos = [];
+  var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  function rangoPeriodo() {
+    var f = cFecha.value || hoy;
+    if (cPeriodo.value === 'dia') return [f, f, corta(f)];
+    if (cPeriodo.value === 'semana') {
+      var dow = (new Date(f + 'T00:00:00Z').getUTCDay() + 6) % 7; // lunes = 0
+      var ini = sumarDias(f, -dow), fin = sumarDias(ini, 6);
+      return [ini, fin, 'Semana del ' + corta(ini) + ' al ' + corta(fin)];
+    }
+    if (cPeriodo.value === 'mes') {
+      var y = Number(f.slice(0, 4)), m = Number(f.slice(5, 7));
+      var ult = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      return [f.slice(0, 8) + '01', f.slice(0, 8) + String(ult).padStart(2, '0'), MESES[m - 1] + ' ' + y];
+    }
+    return null;
+  }
+  function moverPeriodo(n) {
+    var f = cFecha.value || hoy;
+    if (cPeriodo.value === 'dia') f = sumarDias(f, n);
+    else if (cPeriodo.value === 'semana') f = sumarDias(f, 7 * n);
+    else if (cPeriodo.value === 'mes') {
+      var d = new Date(Date.UTC(Number(f.slice(0, 4)), Number(f.slice(5, 7)) - 1 + n, 1));
+      f = d.toISOString().slice(0, 10);
+    }
+    cFecha.value = f;
+    pintarClientes();
+  }
+  function fechaBase(p) {
+    return cBase.value === 'llegada' ? (p.llegada || '') : (p.ultimo_mensaje || p.actualizado || '').slice(0, 10);
+  }
+  function pintarClientes() {
+    var cont = $('lista-clientes');
+    var q = cBuscar.value.trim().toLowerCase();
+    var qTel = q.replace(/\D/g, '');
+    var r = rangoPeriodo();
+    $('c-nav').hidden = !r;
+    $('c-rango').textContent = r ? r[2] : '';
+    var lista = clientesTodos.filter(function (p) {
+      if (cEtapa.value && p.etapa !== cEtapa.value) return false;
+      if (q) {
+        var enNombre = (p.cliente || '').toLowerCase().indexOf(q) >= 0;
+        var enTel = qTel.length >= 3 && String(p.telefono || '').replace(/\D/g, '').indexOf(qTel) >= 0;
+        if (!enNombre && !enTel) return false;
+      }
+      if (r) { var f = fechaBase(p); if (!f || f < r[0] || f > r[1]) return false; }
+      return true;
+    });
+    lista.sort(function (a, b) { return fechaBase(b) < fechaBase(a) ? -1 : fechaBase(b) > fechaBase(a) ? 1 : b.id - a.id; });
+    $('c-total').textContent = lista.length + (lista.length === 1 ? ' cliente' : ' clientes') + (q || r || cEtapa.value ? ' con estos filtros' : '');
+    cont.innerHTML = '';
+    if (!lista.length) { cont.innerHTML = '<ul class="lista"><li class="vacio">No hay clientes con estos filtros.</li></ul>'; return; }
+    var g = grupo('', 'todos', lista.slice(0, 300), 'clientes');
+    cont.appendChild(g);
+    if (lista.length > 300) cont.insertAdjacentHTML('beforeend', '<p class="hint-c">Se muestran los 300 más recientes. Usa el buscador o los filtros para encontrar el resto.</p>');
+  }
+  function cargarClientes() {
+    if (!cEtapa.options.length) cEtapa.innerHTML = '<option value="">Todas las etapas</option>' + selectEtapas('');
+    if (!cFecha.value) cFecha.value = hoy;
+    var qs = 'estado=todos' + (yo.admin ? '&vendedor=' + encodeURIComponent(cVend.value) : '');
+    api('pendientes?' + qs).then(function (d) {
+      clientesTodos = d.pendientes;
+      pintarClientes();
+    }).catch(function (e) {
+      $('lista-clientes').innerHTML = '<ul class="lista"><li class="vacio">' + esc(e.message) + '</li></ul>';
+    });
+  }
+  var tBuscar = null;
+  cBuscar.addEventListener('input', function () { clearTimeout(tBuscar); tBuscar = setTimeout(pintarClientes, 150); });
+  [cPeriodo, cBase, cEtapa].forEach(function (el) { el.addEventListener('change', pintarClientes); });
+  cFecha.addEventListener('change', pintarClientes);
+  cVend.addEventListener('change', cargarClientes);
+  $('c-ant').addEventListener('click', function () { moverPeriodo(-1); });
+  $('c-sig').addEventListener('click', function () { moverPeriodo(1); });
 
   // Alta rápida sin chat
   var formP = $('form-pend');
@@ -693,7 +834,7 @@ function cargarRecontactos() {
       formP.vendedor.value = v;
       formP.fecha.value = sumarDias(hoy || hoyLocal(), 1);
       pasoNuevo();
-      cargarRecontactos();
+      cargarClientes();
     }).catch(function (er) { setStatus(statusP, er.message, 'err'); }).then(function () { btn.disabled = false; });
   });
 
@@ -923,12 +1064,15 @@ function cargarRecontactos() {
 
   // ---------- modo demo (admin): datos ficticios, recorrido guiado y botón para borrarlos ----------
   var TOUR_ADMIN = [
-    { tab: 'subir', foco: '#form-subir', t: 'Cada vendedor entra desde su celular con su usuario y solo ve lo suyo. Al final del día exporta de WhatsApp los chats que tuvieron movimiento (Exportar chat → Sin archivos) y los sube aquí, todos juntos.' },
+    { tab: 'subir', ilus: 'exportar', t: 'Así trabaja cada vendedor: entra desde su celular con su usuario y solo ve lo suyo. Al final del día, en WhatsApp abre cada chat que tuvo movimiento y lo exporta: toca el nombre del cliente (en Android, ⋮ → Más), luego Exportar chat y Sin archivos.' },
+    { tab: 'subir', ilus: 'carpeta', t: 'Cada chat se descarga como un archivo (.zip o .txt). Los guarda todos en una carpeta del día, por ejemplo "Chats 2026-12-04", en el celular o en Drive. No hay que abrirlos.' },
+    { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Elegir archivos, selecciona todos los de la carpeta y se suben juntos. Si un chat ya se había subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ve la lista de lo que subió.' },
     { tab: 'subir', foco: '#avisos-push', t: 'Aquí cada vendedor activa los avisos una sola vez. Cada mañana a las 9 le llega al celular: "Valeria, tienes 3 recontactos hoy: Mariana Torres, Ana López…".' },
-    { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Clientes está la lista de recontactos: Atrasados (en rojo), Hoy, Próximos y Por revisar. Claude lee los chats 3 veces al día y pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
+    { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Recontactos está a quién escribirle: Atrasados (en rojo), Hoy, Próximos y Por revisar. Claude lee los chats 3 veces al día y pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
     { tab: 'recontactos', foco: '#avisos', t: 'Como admin, arriba ves los avisos de hoy de cada vendedor, listos para copiar y mandárselos si hace falta.' },
-    { tab: 'recontactos', abrir: 'Mariana Torres', t: 'Con Chat ve los últimos mensajes y el mensaje que Claude le sugiere para responder (este ya viene escrito). También puede leer la conversación completa, cambiar nombre o teléfono, o pedir otro mensaje.' },
-    { tab: 'recontactos', fila: 'Mariana Torres', t: 'Desde cada cliente abre WhatsApp directo, cambia la etapa o la fecha, y cuando ya lo atendió toca Hecho para quitarlo de la lista. Pruébalo: es un cliente ficticio.' },
+    { tab: 'recontactos', abrir: 'Mariana Torres', foco: '#ficha .sug-box', t: 'Al tocar un cliente se abre su ficha en otra página. Ahí ve los últimos mensajes y el mensaje que Claude le sugiere para responder (este ya viene escrito). También puede leer la conversación completa o pedir otro mensaje.' },
+    { tab: 'recontactos', abrir: 'Mariana Torres', foco: '#ficha .f-acc', t: 'Desde la ficha abre WhatsApp directo, cambia la etapa o la fecha, y cuando ya lo atendió toca Hecho para quitarlo de Recontactos. Con "← Recontactos" regresa a la lista, con ese cliente marcado. Pruébalo: es un cliente ficticio.' },
+    { tab: 'clientes', foco: '.c-filtros', t: 'En Clientes se guardan todos. Puedes buscar por nombre o teléfono y filtrar por día, semana o mes (del último mensaje o del primero), por etapa y por vendedor.' },
     { tab: 'panel', foco: '#kpis', t: 'En Panel ves el mes: conversaciones, cotizaciones, ventas, % de cierre y monto vendido.' },
     { tab: 'panel', foco: '#por-vendedor', t: 'Abajo, la comparación por vendedor y el embudo con la etapa en que va cada cliente.' },
     { tab: 'graficas', foco: '#g-overview', t: 'En Gráficas: cuántos clientes llegaron, cuántos siguieron la plática y cuántos cerraron, por semana o mes. Puedes filtrar por vendedor.' },
@@ -937,16 +1081,36 @@ function cargarRecontactos() {
     { fin: true, t: 'Eso es todo. ¿Borramos el demo? Se eliminan los 2 vendedores y 10 clientes ficticios con sus chats; lo real no se toca.' },
   ];
   var TOUR_VENDEDOR = [
-    { tab: 'subir', foco: '#form-subir', t: 'Bienvenido. Todos los días exportas de WhatsApp los chats que tuvieron movimiento (abre el chat → nombre del cliente → Exportar chat → Sin archivos) y los subes aquí, todos juntos. No importa si ya lo habías subido: solo se toma lo nuevo.' },
+    { tab: 'subir', ilus: 'exportar', t: 'Bienvenido. Al final del día, en WhatsApp abre cada chat que tuvo movimiento (clientes nuevos y los que te respondieron) y expórtalo: toca el nombre del cliente (en Android, ⋮ → Más), luego Exportar chat y Sin archivos.' },
+    { tab: 'subir', ilus: 'carpeta', t: 'Cada chat se descarga como un archivo (.zip o .txt). Guárdalos todos en una carpeta del día, por ejemplo "Chats 2026-12-04", en tu celular o en Drive. No hace falta abrirlos.' },
+    { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Elegir archivos, selecciona todos los de la carpeta y se suben juntos. Si un chat ya lo habías subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ves la lista de lo que subiste.' },
     { tab: 'subir', foco: '#avisos-push', t: 'Activa los avisos una sola vez. Cada mañana a las 9 te llega al celular la lista de clientes que te toca contactar ese día.' },
-    { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Clientes está tu lista: Atrasados (en rojo, ¡esos primero!), Hoy, Próximos y Por revisar. Claude lee tus chats 3 veces al día y le pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
-    { tab: 'recontactos', abrir: 'Mariana Torres', t: 'Toca Chat para ver los últimos mensajes y el mensaje que te sugiere Claude para responder. Puedes copiarlo, mandarlo por WhatsApp o pedir otro. También puedes leer la conversación completa.' },
-    { tab: 'recontactos', fila: 'Mariana Torres', t: 'Con el botón verde abres WhatsApp directo con el cliente. Si la etapa o la fecha no van, cámbialas tú. Cuando ya lo atendiste, toca Hecho y sale de tu lista. Pruébalo: son clientes de práctica.' },
+    { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Recontactos está a quién escribirle: Atrasados (en rojo, ¡esos primero!), Hoy, Próximos y Por revisar. Claude lee tus chats 3 veces al día y le pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
+    { tab: 'recontactos', abrir: 'Mariana Torres', foco: '#ficha .sug-box', t: 'Toca un cliente y se abre su ficha. Ahí ves los últimos mensajes y el mensaje que te sugiere Claude para responder. Puedes copiarlo, mandarlo por WhatsApp o pedir otro. También puedes leer la conversación completa.' },
+    { tab: 'recontactos', abrir: 'Mariana Torres', foco: '#ficha .f-acc', t: 'Con el botón verde abres WhatsApp directo con el cliente. Si la etapa o la fecha no van, cámbialas tú. Cuando ya lo atendiste, toca Hecho y sale de Recontactos. Con "← Recontactos" regresas a la lista. Pruébalo: son clientes de práctica.' },
+    { tab: 'clientes', foco: '.c-filtros', t: 'En Clientes se guardan todos tus clientes. Búscalos por nombre o teléfono, o filtra por día, semana o mes para encontrar a los que te escribieron en esas fechas.' },
     { tab: 'panel', foco: '#kpis', t: 'En Panel ves cómo vas en el mes: conversaciones, cotizaciones, ventas, tu % de cierre y el monto vendido.' },
     { tab: 'graficas', foco: '#g-overview', t: 'En Gráficas ves, semana a semana, cuántos clientes te llegaron, cuántos siguieron la plática y cuántos cerraste.' },
     { tab: 'graficas', foco: '#g-efect', t: 'Y tu efectividad del mes: de los que llegaron, cuántos compraron.' },
     { fin: true, t: 'Eso es todo. ¿Borramos los clientes de práctica? Solo se borran los que dicen "(demo)"; tus clientes reales no se tocan.' },
   ];
+  // Dibujos sencillos para explicar cómo se exportan y suben los chats
+  var ILUS = {
+    exportar:
+      '<div class="il-pasos">' +
+      '<div class="il-tel"><div class="il-bar">‹ <b>Mariana Torres</b></div><div class="il-msg">Me gusta el Entzo…</div><div class="il-msg yo">Sí, 5% de contado</div><span class="il-n">1</span><small>Toca el nombre</small></div>' +
+      '<div class="il-tel"><div class="il-bar">Info. del contacto</div><div class="il-op">Silenciar</div><div class="il-op">Buscar</div><div class="il-op on">Exportar chat</div><span class="il-n">2</span><small>Exportar chat</small></div>' +
+      '<div class="il-tel"><div class="il-bar">Exportar chat</div><div class="il-op on">Sin archivos</div><div class="il-op">Incluir archivos</div><span class="il-n">3</span><small>Sin archivos</small></div>' +
+      '</div>',
+    carpeta:
+      '<div class="il-carpeta"><div class="il-fold">📁 Chats 2026-12-04</div>' +
+      '<div class="il-arch">🗎 Chat de WhatsApp con Mariana Torres.zip</div>' +
+      '<div class="il-arch">🗎 Chat de WhatsApp con Ana López.zip</div>' +
+      '<div class="il-arch">🗎 Chat de WhatsApp con Jorge Ramírez.zip</div></div>',
+    subir:
+      '<div class="il-subir"><span class="il-btn">Elegir archivos</span><span class="il-fl">→</span>' +
+      '<div class="il-ok"><div>✓ Mariana Torres · 3 mensajes nuevos</div><div>✓ Ana López · cliente nuevo</div><div>✓ Jorge Ramírez · 5 mensajes nuevos</div></div></div>'
+  };
   var TOUR = TOUR_ADMIN;
   var tourI = 0;
   function quitarFoco() { document.querySelectorAll('.tour-foco').forEach(function (el) { el.classList.remove('tour-foco'); }); }
@@ -968,26 +1132,32 @@ function cargarRecontactos() {
     document.body.classList.add('con-tour');
     $('tour-paso').textContent = 'DEMO · ' + (tourI + 1) + ' DE ' + TOUR.length;
     $('tour-texto').textContent = p.t;
+    var il = $('tour-ilus');
+    il.hidden = !p.ilus;
+    il.innerHTML = p.ilus ? ILUS[p.ilus] : '';
     $('tour-atras').hidden = tourI === 0;
     var sig = $('tour-sig');
     sig.textContent = p.fin ? 'Eliminar demo' : 'Siguiente';
     sig.className = 'mini ' + (p.fin ? 'peligro' : 'neg');
     $('tour-salir').textContent = p.fin ? 'Dejarlo un rato' : 'Salir';
     if (p.fin) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    var actual = document.querySelector('.tabs button[aria-selected=true]');
-    if (!actual || actual.dataset.tab !== p.tab) mostrar(p.tab);
-    // espera a que la pestaña cargue sus datos
-    setTimeout(function () {
-      if (p.foco) enfocar(document.querySelector(p.foco));
-      if (p.abrir || p.fila) {
-        var li = filaCliente(p.abrir || p.fila);
-        if (li && p.abrir) {
-          var det = li.querySelector('.cli-det');
-          if (det && det.hidden) li.querySelector('[data-a=det]').click();
-        }
-        enfocar(li);
+    // Abrir la ficha de un cliente de la lista
+    if (p.abrir) {
+      if (vistaActual === 'cliente' && fichaActual && fichaActual.cliente.indexOf(p.abrir) >= 0) {
+        enfocar(document.querySelector(p.foco));
+        return;
       }
-    }, 900);
+      if (vistaActual !== 'recontactos') mostrar('recontactos');
+      setTimeout(function () {
+        var li = filaCliente(p.abrir);
+        if (li) li.click();
+        setTimeout(function () { enfocar(document.querySelector(p.foco)); }, 700);
+      }, 900);
+      return;
+    }
+    if (vistaActual !== p.tab) mostrar(p.tab);
+    // espera a que la pestaña cargue sus datos
+    setTimeout(function () { if (p.foco) enfocar(document.querySelector(p.foco)); }, 900);
   }
   function cerrarTour() { quitarFoco(); $('tour').hidden = true; document.body.classList.remove('con-tour'); }
   function borrarDemo(btn) {
@@ -1058,7 +1228,14 @@ function cargarRecontactos() {
     prepararDemo(d);
     if (!d.chats) { $('aviso-chats').textContent = 'Falta configurar el almacenamiento de chats (REPORTES_R2). Avísale a Luis.'; $('aviso-chats').hidden = false; }
     var inicial = (location.hash || '').slice(1);
-    if (['panel', 'graficas', 'recontactos', 'reporte'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);
+    if (/^cliente\/\d+$/.test(inicial)) abrirClientePorId(Number(inicial.slice(8)), true);
+    else if (['panel', 'graficas', 'recontactos', 'clientes', 'reporte'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);
+    // Botón atrás del celular: de la ficha regresa a la lista
+    window.addEventListener('popstate', function () {
+      var h = (location.hash || '').slice(1);
+      if (/^cliente\/\d+$/.test(h)) { if (!fichaActual || fichaActual.id !== Number(h.slice(8))) abrirClientePorId(Number(h.slice(8)), true); }
+      else if (vistaActual === 'cliente') volverALista();
+    });
   }).catch(function (e) {
     var a = $('aviso-global');
     a.textContent = e.message;
