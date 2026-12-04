@@ -1064,7 +1064,9 @@ function cargarRecontactos() {
 
   // ---------- modo demo (admin): datos ficticios, recorrido guiado y botón para borrarlos ----------
   var TOUR_ADMIN = [
-    { tab: 'subir', foco: '#form-subir', t: 'Cada vendedor entra desde su celular con su usuario y solo ve lo suyo. Al final del día exporta de WhatsApp los chats que tuvieron movimiento (Exportar chat → Sin archivos) y los sube aquí, todos juntos.' },
+    { tab: 'subir', ilus: 'exportar', t: 'Así trabaja cada vendedor: entra desde su celular con su usuario y solo ve lo suyo. Al final del día, en WhatsApp abre cada chat que tuvo movimiento y lo exporta: toca el nombre del cliente (en Android, ⋮ → Más), luego Exportar chat y Sin archivos.' },
+    { tab: 'subir', ilus: 'carpeta', t: 'Cada chat se descarga como un archivo (.zip o .txt). Los guarda todos en una carpeta del día, por ejemplo "Chats 2026-12-04", en el celular o en Drive. No hay que abrirlos.' },
+    { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Elegir archivos, selecciona todos los de la carpeta y se suben juntos. Si un chat ya se había subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ve la lista de lo que subió.' },
     { tab: 'subir', foco: '#avisos-push', t: 'Aquí cada vendedor activa los avisos una sola vez. Cada mañana a las 9 le llega al celular: "Valeria, tienes 3 recontactos hoy: Mariana Torres, Ana López…".' },
     { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Recontactos está a quién escribirle: Atrasados (en rojo), Hoy, Próximos y Por revisar. Claude lee los chats 3 veces al día y pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
     { tab: 'recontactos', foco: '#avisos', t: 'Como admin, arriba ves los avisos de hoy de cada vendedor, listos para copiar y mandárselos si hace falta.' },
@@ -1079,7 +1081,9 @@ function cargarRecontactos() {
     { fin: true, t: 'Eso es todo. ¿Borramos el demo? Se eliminan los 2 vendedores y 10 clientes ficticios con sus chats; lo real no se toca.' },
   ];
   var TOUR_VENDEDOR = [
-    { tab: 'subir', foco: '#form-subir', t: 'Bienvenido. Todos los días exportas de WhatsApp los chats que tuvieron movimiento (abre el chat → nombre del cliente → Exportar chat → Sin archivos) y los subes aquí, todos juntos. No importa si ya lo habías subido: solo se toma lo nuevo.' },
+    { tab: 'subir', ilus: 'exportar', t: 'Bienvenido. Al final del día, en WhatsApp abre cada chat que tuvo movimiento (clientes nuevos y los que te respondieron) y expórtalo: toca el nombre del cliente (en Android, ⋮ → Más), luego Exportar chat y Sin archivos.' },
+    { tab: 'subir', ilus: 'carpeta', t: 'Cada chat se descarga como un archivo (.zip o .txt). Guárdalos todos en una carpeta del día, por ejemplo "Chats 2026-12-04", en tu celular o en Drive. No hace falta abrirlos.' },
+    { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Elegir archivos, selecciona todos los de la carpeta y se suben juntos. Si un chat ya lo habías subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ves la lista de lo que subiste.' },
     { tab: 'subir', foco: '#avisos-push', t: 'Activa los avisos una sola vez. Cada mañana a las 9 te llega al celular la lista de clientes que te toca contactar ese día.' },
     { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Recontactos está a quién escribirle: Atrasados (en rojo, ¡esos primero!), Hoy, Próximos y Por revisar. Claude lee tus chats 3 veces al día y le pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
     { tab: 'recontactos', abrir: 'Mariana Torres', foco: '#ficha .sug-box', t: 'Toca un cliente y se abre su ficha. Ahí ves los últimos mensajes y el mensaje que te sugiere Claude para responder. Puedes copiarlo, mandarlo por WhatsApp o pedir otro. También puedes leer la conversación completa.' },
@@ -1090,6 +1094,23 @@ function cargarRecontactos() {
     { tab: 'graficas', foco: '#g-efect', t: 'Y tu efectividad del mes: de los que llegaron, cuántos compraron.' },
     { fin: true, t: 'Eso es todo. ¿Borramos los clientes de práctica? Solo se borran los que dicen "(demo)"; tus clientes reales no se tocan.' },
   ];
+  // Dibujos sencillos para explicar cómo se exportan y suben los chats
+  var ILUS = {
+    exportar:
+      '<div class="il-pasos">' +
+      '<div class="il-tel"><div class="il-bar">‹ <b>Mariana Torres</b></div><div class="il-msg">Me gusta el Entzo…</div><div class="il-msg yo">Sí, 5% de contado</div><span class="il-n">1</span><small>Toca el nombre</small></div>' +
+      '<div class="il-tel"><div class="il-bar">Info. del contacto</div><div class="il-op">Silenciar</div><div class="il-op">Buscar</div><div class="il-op on">Exportar chat</div><span class="il-n">2</span><small>Exportar chat</small></div>' +
+      '<div class="il-tel"><div class="il-bar">Exportar chat</div><div class="il-op on">Sin archivos</div><div class="il-op">Incluir archivos</div><span class="il-n">3</span><small>Sin archivos</small></div>' +
+      '</div>',
+    carpeta:
+      '<div class="il-carpeta"><div class="il-fold">📁 Chats 2026-12-04</div>' +
+      '<div class="il-arch">🗎 Chat de WhatsApp con Mariana Torres.zip</div>' +
+      '<div class="il-arch">🗎 Chat de WhatsApp con Ana López.zip</div>' +
+      '<div class="il-arch">🗎 Chat de WhatsApp con Jorge Ramírez.zip</div></div>',
+    subir:
+      '<div class="il-subir"><span class="il-btn">Elegir archivos</span><span class="il-fl">→</span>' +
+      '<div class="il-ok"><div>✓ Mariana Torres · 3 mensajes nuevos</div><div>✓ Ana López · cliente nuevo</div><div>✓ Jorge Ramírez · 5 mensajes nuevos</div></div></div>'
+  };
   var TOUR = TOUR_ADMIN;
   var tourI = 0;
   function quitarFoco() { document.querySelectorAll('.tour-foco').forEach(function (el) { el.classList.remove('tour-foco'); }); }
@@ -1111,6 +1132,9 @@ function cargarRecontactos() {
     document.body.classList.add('con-tour');
     $('tour-paso').textContent = 'DEMO · ' + (tourI + 1) + ' DE ' + TOUR.length;
     $('tour-texto').textContent = p.t;
+    var il = $('tour-ilus');
+    il.hidden = !p.ilus;
+    il.innerHTML = p.ilus ? ILUS[p.ilus] : '';
     $('tour-atras').hidden = tourI === 0;
     var sig = $('tour-sig');
     sig.textContent = p.fin ? 'Eliminar demo' : 'Siguiente';
