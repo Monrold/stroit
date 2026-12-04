@@ -48,6 +48,11 @@ const textoLargo = (v, max = 3000) => String(v ?? '').trim().slice(0, max);
 const entero = (v) => Math.max(0, Math.min(1e6, Math.round(Number(v) || 0)));
 const monto = (v) => Math.max(0, Math.min(1e10, Math.round((Number(v) || 0) * 100) / 100));
 const esFecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s + 'T00:00:00Z'));
+// Número completo solo con dígitos; quita el "1" de celular de México (521XXXXXXXXXX → 52XXXXXXXXXX)
+const telCompleto = (v) => {
+  const d = String(v ?? '').replace(/\D/g, '');
+  return /^521\d{10}$/.test(d) ? '52' + d.slice(3) : d;
+};
 const telefono = (v) => String(v ?? '').replace(/[^\d+]/g, '').slice(0, 20);
 
 function hoyMx() {
@@ -535,9 +540,11 @@ async function subirChat(db, env, usuario, b) {
     renombrado = !!p;
   }
   if (!p && tel.replace(/\D/g, '').length >= 8) {
-    // Últimos 10 dígitos: en México el mismo número puede venir como +52 1 449… o +52 449…
-    p = await db.prepare("SELECT * FROM pendientes WHERE vendedor = ?1 AND length(telefono) >= 10 AND substr(replace(telefono, '+', ''), -10) = ?2 ORDER BY id LIMIT 1")
-      .bind(vendedor, tel.replace(/\D/g, '').slice(-10)).first();
+    // Número completo, con lada de país. En México el "1" de celular (+52 1 449…) ya no se usa,
+    // así que +52 1 449… y +52 449… se comparan como el mismo número.
+    p = await db.prepare("SELECT * FROM pendientes WHERE vendedor = ?1 AND (CASE WHEN replace(telefono, '+', '') LIKE '521__________' " +
+      "THEN '52' || substr(replace(telefono, '+', ''), 4) ELSE replace(telefono, '+', '') END) = ?2 ORDER BY id LIMIT 1")
+      .bind(vendedor, telCompleto(tel)).first();
     renombrado = !!p;
   }
   if (p && renombrado) {
