@@ -514,8 +514,19 @@
       var puedeSugerir = p.mensajes && !(etapa(p.etapa) || {}).cierra;
       det.innerHTML = (puedeSugerir ? '<div class="sug-box"></div>' : '') +
         '<div class="chat-box"><p class="l-sub">Cargando chat…</p></div>' +
+        '<form class="det-editar"><input name="cliente" placeholder="Nombre del cliente" value="' + esc(p.cliente) + '">' +
+        '<input name="telefono" type="tel" inputmode="tel" placeholder="Teléfono (opcional)" value="' + esc(p.telefono || '') + '">' +
+        '<button class="mini" type="submit">Guardar nombre</button><p class="status"></p></form>' +
         '<div class="det-acc"><button class="mini peligro" data-a="borrar">Eliminar cliente</button></div>';
       if (puedeSugerir) pintarSugerido(det.querySelector('.sug-box'), p, tel);
+      var fe = det.querySelector('.det-editar');
+      fe.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var stE = fe.querySelector('.status');
+        if (!fe.cliente.value.trim()) { setStatus(stE, 'Escribe el nombre.', 'err'); return; }
+        patch({ cliente: fe.cliente.value, telefono: fe.telefono.value })
+          .then(cargarRecontactos).catch(function (er) { setStatus(stE, er.message, 'err'); });
+      });
       det.querySelector('[data-a=borrar]').addEventListener('click', function () {
         if (!confirm('¿Eliminar a ' + p.cliente + ' y su chat?')) return;
         api('pendiente?id=' + p.id, { method: 'DELETE' }).then(cargarRecontactos).catch(function (er) { alert(er.message); });
@@ -690,7 +701,7 @@ function cargarRecontactos() {
         api('chat', { method: 'POST', body: { vendedor: vendedor, nombre: c.nombre, mensajes: c.mensajes } }).then(function (d) {
           ok++;
           var p = d.cliente;
-          sub.innerHTML = '<span class="ok">' + (d.creado ? 'Cliente nuevo' : d.nuevos ? d.nuevos + ' mensajes nuevos' : 'Sin mensajes nuevos') + '</span>' +
+          sub.innerHTML = '<span class="ok">' + (d.creado ? 'Cliente nuevo' : (d.renombrado ? 'Ya existía con otro nombre · ' : '') + (d.nuevos ? d.nuevos + ' mensajes nuevos' : 'Sin mensajes nuevos')) + '</span>' +
             ' · <span class="etq etq-' + esc(p.etapa) + '">' + esc(etapa(p.etapa).nombre) + '</span>' +
             (p.estado === 'pendiente' ? ' · recontactar ' + esc(corta(p.fecha)) : '') +
             (p.resumen ? '<br>' + esc(p.resumen) : '');

@@ -23,7 +23,7 @@
 
 import { hashPassword, ETAPAS } from '../../../lib/reportes-vendedores.js';
 import { clavesVapid, enviarPush } from '../../../lib/webpush.js';
-import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, sugerirMensaje, transcripcion, recalcularReportes } from '../../../lib/reportes-chats.js';
+import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, huella, sugerirMensaje, transcripcion, recalcularReportes } from '../../../lib/reportes-chats.js';
 
 const ETAPA = Object.fromEntries(ETAPAS.map((e) => [e.id, e]));
 const DIAS_REPORTE = 60; // los chats recalculan reportes de hasta 60 días atrás
@@ -48,6 +48,11 @@ const textoLargo = (v, max = 3000) => String(v ?? '').trim().slice(0, max);
 const entero = (v) => Math.max(0, Math.min(1e6, Math.round(Number(v) || 0)));
 const monto = (v) => Math.max(0, Math.min(1e10, Math.round((Number(v) || 0) * 100) / 100));
 const esFecha = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s + 'T00:00:00Z'));
+// Número completo solo con dígitos; quita el "1" de celular de México (521XXXXXXXXXX → 52XXXXXXXXXX)
+const telCompleto = (v) => {
+  const d = String(v ?? '').replace(/\D/g, '');
+  return /^521\d{10}$/.test(d) ? '52' + d.slice(3) : d;
+};
 const telefono = (v) => String(v ?? '').replace(/[^\d+]/g, '').slice(0, 20);
 
 function hoyMx() {
@@ -303,6 +308,13 @@ async function cambiarPendiente(db, env, usuario, b) {
     args.push(b.fecha); sets.push(`fecha = ?${args.length}`);
   }
   if (b.nota !== undefined) { args.push(texto(b.nota, 500)); sets.push(`nota = ?${args.length}`); }
+  // Nombre y teléfono visibles; el nombre del chat (para juntar subidas) no cambia
+  if (b.cliente !== undefined) {
+    const nombre = texto(b.cliente, 120);
+    if (!nombre) return json({ error: 'nombre', mensaje: 'Escribe el nombre del cliente.' }, 400);
+    args.push(nombre); sets.push(`cliente = ?${args.length}`);
+  }
+  if (b.telefono !== undefined) { args.push(telefono(b.telefono)); sets.push(`telefono = ?${args.length}`); }
   if (!sets.length) return json({ error: 'sin_cambios' }, 400);
   args.push(new Date().toISOString()); sets.push(`actualizado = ?${args.length}`);
   args.push(id);
@@ -524,10 +536,33 @@ async function subirChat(db, env, usuario, b) {
 
   const ahora = new Date().toISOString();
   const hoy = hoyMx();
+  const tel = /^\+?\d[\d\s-]{7,}$/.test(nombre) ? telefono(nombre) : '';
+  const huellaNueva = await huella(entrantes);
+  // El mismo cliente: por nombre del chat; si no, por cómo empieza la conversación
+  // (cambió el nombre del contacto); si no, por teléfono cuando el chat se llama con el número
   let p = await db.prepare('SELECT * FROM pendientes WHERE vendedor = ?1 AND chat_nombre = ?2').bind(vendedor, clave).first();
+  let renombrado = false;
+  if (!p && huellaNueva) {
+    p = await db.prepare('SELECT * FROM pendientes WHERE vendedor = ?1 AND huella = ?2 ORDER BY id LIMIT 1').bind(vendedor, huellaNueva).first();
+    renombrado = !!p;
+  }
+  if (!p && tel.replace(/\D/g, '').length >= 8) {
+    // Número completo, con lada de país. En México el "1" de celular (+52 1 449…) ya no se usa,
+    // así que +52 1 449… y +52 449… se comparan como el mismo número.
+    p = await db.prepare("SELECT * FROM pendientes WHERE vendedor = ?1 AND (CASE WHEN replace(telefono, '+', '') LIKE '521__________' " +
+      "THEN '52' || substr(replace(telefono, '+', ''), 4) ELSE replace(telefono, '+', '') END) = ?2 ORDER BY id LIMIT 1")
+      .bind(vendedor, telCompleto(tel)).first();
+    renombrado = !!p;
+  }
+  if (p && renombrado) {
+    // Se queda con el nombre nuevo (suele ser el bueno: de número a nombre) y guarda el teléfono si lo trae
+    const nombreVisible = /^\+?\d[\d\s-]{7,}$/.test(nombre) && !/^\+?\d[\d\s-]{7,}$/.test(p.cliente) ? p.cliente : nombre;
+    await db.prepare("UPDATE pendientes SET chat_nombre = ?1, cliente = ?2, telefono = CASE WHEN COALESCE(telefono, '') = '' THEN ?3 ELSE telefono END WHERE id = ?4")
+      .bind(clave, nombreVisible, tel, p.id).run();
+    p = { ...p, chat_nombre: clave, cliente: nombreVisible, telefono: p.telefono || tel };
+  }
   let creado = false;
   if (!p) {
-    const tel = /^\+?\d[\d\s-]{7,}$/.test(nombre) ? telefono(nombre) : '';
     p = await db
       .prepare("INSERT INTO pendientes (vendedor, cliente, telefono, fecha, nota, estado, etapa, chat_nombre, creado, actualizado) VALUES (?1, ?2, ?3, ?4, '', 'pendiente', 'nuevo', ?5, ?6, ?6) RETURNING *")
       .bind(vendedor, nombre, tel, hoy, clave, ahora)
@@ -537,6 +572,8 @@ async function subirChat(db, env, usuario, b) {
 
   const previos = await leerChat(r2, vendedor, p.id);
   const { todos, nuevos } = juntar(previos, entrantes);
+  const huellaChat = await huella(todos);
+  if (huellaChat && huellaChat !== p.huella) await db.prepare('UPDATE pendientes SET huella = ?1 WHERE id = ?2').bind(huellaChat, p.id).run();
   if (nuevos.length) await guardarChat(r2, vendedor, p.id, todos);
 
   // Actividad por día de los mensajes nuevos
@@ -577,7 +614,7 @@ async function subirChat(db, env, usuario, b) {
   await recalcularReportes(db, vendedor, [...fechasAfectadas].filter((f) => f >= desde && f <= hoy), lunes);
 
   const final = await db.prepare('SELECT * FROM pendientes WHERE id = ?1').bind(p.id).first();
-  return json({ cliente: final, creado, nuevos: nuevos.length, total: todos.length, analizado: false, claude: !!env.ANTHROPIC_API_KEY });
+  return json({ cliente: final, creado, renombrado, nuevos: nuevos.length, total: todos.length, analizado: false, claude: !!env.ANTHROPIC_API_KEY });
 }
 
 async function verChat(db, env, usuario, q) {
@@ -616,11 +653,30 @@ async function borrarPendiente(db, r2, usuario, q) {
   const { p, error } = await pendienteDe(db, usuario, q.get('id'));
   if (error) return error;
   if (r2) await r2.delete(`chats/${p.vendedor}/${p.id}.json`);
+  // Días en que contaba este cliente, para quitarlo también de los reportes
+  const { results: dias } = await db
+    .prepare('SELECT fecha FROM actividad WHERE pendiente = ?1 UNION SELECT fecha FROM etapas_log WHERE pendiente = ?1')
+    .bind(p.id)
+    .all();
   await db.batch([
     db.prepare('DELETE FROM actividad WHERE pendiente = ?1').bind(p.id),
     db.prepare('DELETE FROM etapas_log WHERE pendiente = ?1').bind(p.id),
     db.prepare('DELETE FROM pendientes WHERE id = ?1').bind(p.id),
   ]);
+  const fechas = dias.map((d) => d.fecha);
+  if (fechas.length) {
+    await recalcularReportes(db, p.vendedor, fechas, lunes);
+    // Un día automático que quedó en ceros ya no tiene nada que reportar
+    for (const f of fechas) {
+      await db
+        .prepare(
+          `DELETE FROM reportes WHERE vendedor = ?1 AND fecha = ?2 AND manual = 0 AND conversaciones = 0 AND cotizaciones = 0 AND ventas = 0
+             AND NOT EXISTS (SELECT 1 FROM pendientes WHERE reporte = reportes.id)`
+        )
+        .bind(p.vendedor, f)
+        .run();
+    }
+  }
   return json({ ok: true });
 }
 
