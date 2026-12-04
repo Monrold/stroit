@@ -73,6 +73,9 @@
     vistaActual = tab;
     var tabSel = tab === 'cliente' ? fichaOrigen : tab;
     tabs.forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === tabSel)); });
+    var bSel = document.querySelector('.tabs button[data-tab="' + tabSel + '"]');
+    $('seccion-actual').textContent = tab === 'cliente' ? 'Ficha del cliente' : tab === 'reporte' ? 'Corregir un día' : (bSel ? bSel.textContent : '');
+    cerrarMenu();
     document.querySelectorAll('[data-vista]').forEach(function (s) { s.hidden = s.dataset.vista !== tab; });
     if (tab === 'panel') cargarPanel();
     if (tab === 'graficas') cargarGraficas();
@@ -82,6 +85,17 @@
     if (tab === 'vendedores') cargarVendedores();
     if (!sinHash) { try { history.replaceState(null, '', '#' + tab); } catch (e) { /* nada */ } }
   }
+  // Menú hamburguesa en celular
+  var burger = $('burger');
+  function cerrarMenu() { document.body.classList.remove('menu-abierto'); burger.setAttribute('aria-expanded', 'false'); }
+  burger.addEventListener('click', function () {
+    var abierto = document.body.classList.toggle('menu-abierto');
+    burger.setAttribute('aria-expanded', String(abierto));
+  });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') cerrarMenu(); });
+  document.addEventListener('click', function (ev) {
+    if (document.body.classList.contains('menu-abierto') && !ev.target.closest('.topbar')) cerrarMenu();
+  });
   tabs.forEach(function (b) { b.addEventListener('click', function () { mostrar(b.dataset.tab); }); });
   document.getElementById('volver-panel').addEventListener('click', function (ev) { ev.preventDefault(); mostrar('panel'); });
   document.getElementById('volver-clientes').addEventListener('click', function (ev) {
@@ -282,9 +296,9 @@
   var gAgrupar = $('g-agrupar'), gAnio = $('g-anio'), gVend = $('g-vendedor'), gMes = $('g-mes');
   // Embudo ordinal en tonos piedra sobre la tarjeta negra: oscuro (llegaron) → claro (cerraron)
   var SERIES = [
-    { key: 'llegaron', nombre: 'Llegaron', color: '#6e675c' },
-    { key: 'siguieron', nombre: 'Siguieron', color: '#a8977a' },
-    { key: 'cerraron', nombre: 'Cerraron', color: '#ece6da' }
+    { key: 'llegaron', nombre: 'Llegaron', color: '#6f7680' },
+    { key: 'siguieron', nombre: 'Siguieron', color: '#b9c0ca' },
+    { key: 'cerraron', nombre: 'Cerraron', color: '#c8f169' }
   ];
   var MESES_C = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   var gDatos = null, gMeses = null, gSel = -1;
@@ -403,7 +417,7 @@
     var totalMonto = ps.reduce(function (t, p) { return t + p.monto; }, 0);
     $('g-monto-total').innerHTML = '<div class="g-grande">' + dinero(sel.monto) + '</div><div class="g-sub">' + esc(sel.etiquetaLarga) + ' · ' + pl(sel.ventas, 'venta', 'ventas') +
       '</div><div class="g-sub">' + (porMes ? 'Año' : '12 semanas') + ': ' + dinero(totalMonto) + '</div>';
-    graficaCurvas($('g-monto-plot'), ps, [{ key: 'monto', nombre: 'Monto', color: '#8a7550' }], { titulo: 'Monto cerrado', alto: 110, area: 0.35, anillo: '#f1ede7',
+    graficaCurvas($('g-monto-plot'), ps, [{ key: 'monto', nombre: 'Monto', color: '#16181c' }], { titulo: 'Monto cerrado', alto: 110, area: 0.35, anillo: '#eef0f3',
       globo: function (p) { return '$' + corto(p.monto); } });
 
     // Efectividad por mes (anillo)
@@ -1067,7 +1081,8 @@ function cargarRecontactos() {
     { tab: 'subir', ilus: 'exportar', t: 'Así trabaja cada vendedor: entra desde su celular con su usuario y solo ve lo suyo. Al final del día, en WhatsApp abre cada chat que tuvo movimiento y lo exporta: toca el nombre del cliente (en Android, ⋮ → Más), luego Exportar chat y Sin archivos.' },
     { tab: 'subir', ilus: 'carpeta', t: 'Cada chat se descarga como un archivo (.zip o .txt). Los guarda todos en una carpeta del día, por ejemplo "Chats 2026-12-04", en el celular o en Drive. No hay que abrirlos.' },
     { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Elegir archivos, selecciona todos los de la carpeta y se suben juntos. Si un chat ya se había subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ve la lista de lo que subió.' },
-    { tab: 'subir', foco: '#avisos-push', t: 'Aquí cada vendedor activa los avisos una sola vez. Cada mañana a las 9 le llega al celular: "Valeria, tienes 3 recontactos hoy: Mariana Torres, Ana López…".' },
+    { tab: 'subir', ilus: 'instalar', t: 'Primero, cada vendedor pone la app en su celular como si fuera una app más. En iPhone (Safari): botón Compartir → Agregar a inicio. En Android (Chrome): menú ⋮ → Instalar app o Agregar a la pantalla principal. Queda un ícono de Reportes junto a WhatsApp.' },
+    { tab: 'subir', foco: '#avisos-push', ilus: 'aviso', t: 'Luego activa los avisos una sola vez con el botón Activar. Cada mañana a las 9 le llega una notificación como esta, con los clientes que le toca contactar. Tú, como admin, recibes el resumen de todos: "Raquel (2): Ana López, Juan Pérez".' },
     { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Recontactos está a quién escribirle: Atrasados (en rojo), Hoy, Próximos y Por revisar. Claude lee los chats 3 veces al día y pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
     { tab: 'recontactos', foco: '#avisos', t: 'Como admin, arriba ves los avisos de hoy de cada vendedor, listos para copiar y mandárselos si hace falta.' },
     { tab: 'recontactos', abrir: 'Mariana Torres', foco: '#ficha .sug-box', t: 'Al tocar un cliente se abre su ficha en otra página. Ahí ve los últimos mensajes y el mensaje que Claude le sugiere para responder (este ya viene escrito). También puede leer la conversación completa o pedir otro mensaje.' },
@@ -1084,7 +1099,8 @@ function cargarRecontactos() {
     { tab: 'subir', ilus: 'exportar', t: 'Bienvenido. Al final del día, en WhatsApp abre cada chat que tuvo movimiento (clientes nuevos y los que te respondieron) y expórtalo: toca el nombre del cliente (en Android, ⋮ → Más), luego Exportar chat y Sin archivos.' },
     { tab: 'subir', ilus: 'carpeta', t: 'Cada chat se descarga como un archivo (.zip o .txt). Guárdalos todos en una carpeta del día, por ejemplo "Chats 2026-12-04", en tu celular o en Drive. No hace falta abrirlos.' },
     { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Elegir archivos, selecciona todos los de la carpeta y se suben juntos. Si un chat ya lo habías subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ves la lista de lo que subiste.' },
-    { tab: 'subir', foco: '#avisos-push', t: 'Activa los avisos una sola vez. Cada mañana a las 9 te llega al celular la lista de clientes que te toca contactar ese día.' },
+    { tab: 'subir', ilus: 'instalar', t: 'Pon la app en tu celular para tenerla a la mano, como cualquier otra app. En iPhone (Safari): botón Compartir → Agregar a inicio. En Android (Chrome): menú ⋮ → Instalar app o Agregar a la pantalla principal. Te queda el ícono de Reportes junto a WhatsApp.' },
+    { tab: 'subir', foco: '#avisos-push', ilus: 'aviso', t: 'Abre la app desde ese ícono y activa los avisos una sola vez con el botón Activar. Cada mañana a las 9 te llega una notificación como esta, con los clientes que te toca contactar ese día. Al tocarla se abre tu lista de Recontactos.' },
     { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Recontactos está a quién escribirle: Atrasados (en rojo, ¡esos primero!), Hoy, Próximos y Por revisar. Claude lee tus chats 3 veces al día y le pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
     { tab: 'recontactos', abrir: 'Mariana Torres', foco: '#ficha .sug-box', t: 'Toca un cliente y se abre su ficha. Ahí ves los últimos mensajes y el mensaje que te sugiere Claude para responder. Puedes copiarlo, mandarlo por WhatsApp o pedir otro. También puedes leer la conversación completa.' },
     { tab: 'recontactos', abrir: 'Mariana Torres', foco: '#ficha .f-acc', t: 'Con el botón verde abres WhatsApp directo con el cliente. Si la etapa o la fecha no van, cámbialas tú. Cuando ya lo atendiste, toca Hecho y sale de Recontactos. Con "← Recontactos" regresas a la lista. Pruébalo: son clientes de práctica.' },
@@ -1096,6 +1112,15 @@ function cargarRecontactos() {
   ];
   // Dibujos sencillos para explicar cómo se exportan y suben los chats
   var ILUS = {
+    instalar:
+      '<div class="il-pasos il-dos">' +
+      '<div class="il-tel"><div class="il-bar">iPhone · Safari</div><div class="il-op">Copiar</div><div class="il-op on">Agregar a inicio</div><span class="il-n">⇧</span><small>Compartir → Agregar a inicio</small></div>' +
+      '<div class="il-tel"><div class="il-bar">Android · Chrome</div><div class="il-op">Nueva pestaña</div><div class="il-op on">Instalar app</div><span class="il-n">⋮</span><small>Menú ⋮ → Instalar app</small></div>' +
+      '<div class="il-home"><div class="il-app"><i class="il-wa"></i><small>WhatsApp</small></div><div class="il-app"><i class="il-rep">R</i><small>Reportes</small></div><div class="il-app"><i></i><small>Fotos</small></div></div>' +
+      '</div>',
+    aviso:
+      '<div class="il-bloqueo"><div class="il-hora">9:00</div><div class="il-fecha">sábado 5 de diciembre</div>' +
+      '<div class="il-noti"><i class="il-rep">R</i><div><b>Raquel, tienes 3 recontactos hoy</b><span>Mariana Torres, Ana López, Jorge Ramírez</span></div><small>ahora</small></div></div>',
     exportar:
       '<div class="il-pasos">' +
       '<div class="il-tel"><div class="il-bar">‹ <b>Mariana Torres</b></div><div class="il-msg">Me gusta el Entzo…</div><div class="il-msg yo">Sí, 5% de contado</div><span class="il-n">1</span><small>Toca el nombre</small></div>' +
@@ -1151,13 +1176,13 @@ function cargarRecontactos() {
       setTimeout(function () {
         var li = filaCliente(p.abrir);
         if (li) li.click();
-        setTimeout(function () { enfocar(document.querySelector(p.foco)); }, 700);
+        setTimeout(function () { if (!$('tour').hidden) enfocar(document.querySelector(p.foco)); }, 700);
       }, 900);
       return;
     }
     if (vistaActual !== p.tab) mostrar(p.tab);
     // espera a que la pestaña cargue sus datos
-    setTimeout(function () { if (p.foco) enfocar(document.querySelector(p.foco)); }, 900);
+    setTimeout(function () { if (p.foco && !$('tour').hidden) enfocar(document.querySelector(p.foco)); }, 900);
   }
   function cerrarTour() { quitarFoco(); $('tour').hidden = true; document.body.classList.remove('con-tour'); }
   function borrarDemo(btn) {
