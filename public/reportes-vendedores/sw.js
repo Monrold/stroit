@@ -10,6 +10,9 @@ self.addEventListener('push', function (e) {
     icon: '/reportes-vendedores/assets/icon-192.png',
     badge: '/reportes-vendedores/assets/icon-192.png',
     tag: 'reportes-dia',
+    renotify: true,      // con la misma etiqueta, sin esto el segundo aviso reemplaza al primero sin sonar
+    silent: false,
+    vibrate: [200, 100, 200],
     data: { url: d.url || '/reportes-vendedores/' }
   }));
 });
