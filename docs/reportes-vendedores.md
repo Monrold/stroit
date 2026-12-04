@@ -1,55 +1,58 @@
 # Reportes de vendedores
 
-Reporte diario y panel para los vendedores que atienden por WhatsApp Business en su celular y no usan ParrotCRM. Se publica en **https://stroitsurfaces.com/reportes-vendedores/** (fuera de buscadores por `robots.txt` y `X-Robots-Tag`).
+App interna para los vendedores que atienden por WhatsApp Business en su celular y no usan ParrotCRM (Raquel, Paola, Gerardo). Se publica en **https://stroitsurfaces.com/reportes-vendedores/**, fuera de buscadores (`robots.txt` y `X-Robots-Tag`), y se puede instalar como app en el celular o la compu.
 
-## Qué hace
+## Cómo se usa
 
-- **Reporte del día**: cada mañana el vendedor captura lo del día anterior (el formulario ya trae ayer; el lunes trae el sábado): conversaciones atendidas, cotizaciones enviadas, ventas cerradas, monto vendido, notas y clientes para recontactar (nombre, teléfono, fecha de recontacto y nota). Hay un reporte por vendedor y día: si vuelve a guardar el mismo día, se actualiza. No se pueden reportar días futuros.
-- **Panel**: totales por año y mes (conversaciones, cotizaciones, ventas, % de cierre y monto), resumen por semana y la lista de días, con Abrir y Eliminar.
-- **Recontactos**: pendientes agrupados en Atrasados, Hoy y Próximos, con botón de WhatsApp al cliente, cambio de fecha y Hecho. "+ Nuevo recontacto" agrega uno al momento, sin esperar al reporte.
-- **Sin reporte de ayer** (admin, en Recontactos): quién con contraseña activa no ha capturado el día anterior.
-- Tip para capturar en un minuto sin conectar WhatsApp: usar etiquetas de WhatsApp Business (Nuevo, Cotizado, Vendido, Recontactar) durante el día y contarlas en la mañana.
-- **Permisos**: cada vendedor entra con su usuario y solo ve y cambia lo suyo. El administrador (usuario `admin`) ve todo, filtra por vendedor, captura por cualquiera, descarga CSV y administra vendedores.
-- **Avisos de hoy** (solo admin, en Recontactos): por vendedor, un mensaje corto con sus recontactos de hoy y atrasados, listo para mandarse con "Enviar por WhatsApp" (enlace wa.me a su número) o "Copiar".
+1. **Subir chats** (todos los días): cada vendedor exporta de WhatsApp los chats de los clientes que tuvieron movimiento (Exportar chat → Sin archivos), los guarda en una carpeta del día y los sube todos juntos. Acepta `.zip` y `.txt`, varios a la vez, y en la compu una carpeta completa. Si un chat ya se había subido, se junta con lo anterior y solo cuenta lo nuevo.
+2. **Claude lee cada chat** (si existe `ANTHROPIC_API_KEY`) y pone la etapa del embudo, un resumen, lo que le interesa al cliente, la fecha de recontacto y el siguiente mensaje sugerido (corto y sin asteriscos). El modelo es `claude-opus-5-5` con esfuerzo bajo y respuesta JSON; solo se llama cuando el chat trae mensajes nuevos y lee como máximo los últimos ~24 000 caracteres.
+3. **Clientes**: por fecha de recontacto (Atrasados, Hoy, Próximos) o por etapa. Cada cliente tiene botón de WhatsApp, cambio de fecha, Hecho, la etapa (se puede corregir a mano) y "Chat", con el mensaje sugerido (Copiar o Enviar por WhatsApp) y los últimos mensajes. "+ Nuevo cliente" agrega uno sin chat.
+4. **Panel**: por año y mes, con conversaciones, cotizaciones, ventas, % de cierre y monto, el embudo, el resumen por semana y la lista de días. Los números del día salen solos de los chats:
+   - Conversaciones: clientes a los que el vendedor les escribió ese día.
+   - Cotizaciones y ventas: clientes que entraron a Cotizado o Vendido ese día (según la fecha del mensaje).
+   - Monto: lo que Claude encontró en el chat al cerrarse la venta.
+   "Corregir un día a mano" permite ajustar un día; desde ese momento ese día ya no se recalcula.
+5. **Avisos**: cada mañana (9:00, lunes a sábado) a cada vendedor le llega una notificación con sus recontactos de hoy y atrasados, y un recordatorio si no subió chats ayer. Al admin le llega el resumen. Se activan en "Subir chats" → Activar (en iPhone, primero Compartir → Agregar a inicio y abrir desde ahí).
+
+Etapas (`ETAPAS` en `lib/reportes-vendedores.js`): Nuevo contacto, Perfilado, Cotizado, Negociación, Vendido y Perdido. Vendido y Perdido marcan el recontacto como hecho. Si el vendedor corrige la etapa a mano, Claude la respeta salvo que el chat avance a una etapa posterior. Perdido a mano pide el motivo.
+
+Quién es el vendedor en cada chat: "Tú/You", los nombres con que ya apareció antes, o el nombre que se repite en varios chats del mismo lote. El cliente se toma del nombre del archivo ("Chat de WhatsApp con Ana.zip") o del otro participante.
+
+## Permisos
+
+Cada vendedor entra con su usuario (`raquel`, `paola`, `gerardo`) y solo ve y cambia lo suyo; el servidor lo fuerza. El administrador (usuario `admin`) ve todo, filtra por vendedor, sube chats por cualquiera, descarga CSV y administra vendedores en la pestaña **Vendedores** (contraseña, WhatsApp, activo). Las sesiones duran 30 días.
 
 ## Configuración en Cloudflare (una sola vez)
 
-1. **Base de datos**: Storage & Databases → D1 SQL Database → Create → nombre `reportes-vendedores`.
-2. **Enlace**: Workers & Pages → stroit → Settings → Bindings → Add → D1 database → Variable name `REPORTES_DB` → `reportes-vendedores` → Save (Production).
-3. **Secrets**: Settings → Variables and Secrets → Add, tipo Secret, en Production:
-   - `REPORTES_ADMIN_PASSWORD`: contraseña del administrador. Sin ella la ruta responde "no configurado".
-   - `REPORTES_API_TOKEN`: una cadena larga al azar, para leer los datos desde fuera (Claude). Opcional.
+1. **Base de datos**: Storage & Databases → D1 → Create → `reportes-vendedores`. Luego Workers & Pages → stroit → Settings → Bindings → Add → D1 database → `REPORTES_DB` → `reportes-vendedores` (Production).
+2. **Chats**: R2 Object Storage → Create bucket → `reportes-vendedores-chats` (privado, sin dominio público; no usar el bucket público de catálogos). Bindings → Add → R2 bucket → `REPORTES_R2` → ese bucket (Production).
+3. **Secrets** (Settings → Variables and Secrets, tipo Secret, Production):
+   - `REPORTES_ADMIN_PASSWORD`: contraseña del admin. Obligatoria.
+   - `REPORTES_API_TOKEN`: cadena larga al azar, para leer datos (Claude) y disparar los avisos.
+   - `ANTHROPIC_API_KEY`: clave de la API de Claude (console.anthropic.com → API Keys). Sin ella los chats se guardan, pero sin etapas ni resúmenes.
 4. Deployments → Retry deployment del último de Production.
 
-Las tablas se crean solas y Raquel, Paola y Gerardo ya aparecen como vendedores, sin contraseña. Entra como `admin`, ve a **Vendedores**, ponle contraseña y WhatsApp a cada uno y pásales su usuario (`raquel`, `paola`, `gerardo`). Un vendedor sin contraseña no puede entrar. Desactivar a alguien le cierra el acceso sin borrar sus reportes. Cambiar su contraseña cierra sus sesiones; cambiar la del admin cierra todas.
+Y en GitHub (para los avisos de la mañana): Settings → Secrets and variables → Actions → New repository secret → `REPORTES_API_TOKEN` con el mismo valor. El workflow `.github/workflows/avisos-reportes.yml` llama a `api/notificar` a las 15:00 UTC; también se puede correr a mano desde Actions.
 
-Las sesiones duran 30 días.
+Las tablas se crean solas y Raquel, Paola y Gerardo ya aparecen como vendedores, sin contraseña. Las claves de los avisos (VAPID) se generan solas y se guardan en la D1.
 
 ## Lectura para reportes (Claude, hojas de cálculo)
-
-`GET /reportes-vendedores/api/export` es de solo lectura y acepta el token:
 
 ```
 curl -H "Authorization: Bearer $REPORTES_API_TOKEN" \
   "https://stroitsurfaces.com/reportes-vendedores/api/export?desde=2026-12-01&hasta=2026-12-31"
 ```
 
-- Parámetros: `desde`, `hasta` (fechas del día reportado), `vendedor` (usuario), `formato` (`json` por defecto, `csv` para reportes, `csv-pendientes` para recontactos).
-- El JSON trae `reportes` (del periodo) y `pendientes` (todos, con su estado).
-- Sin token, también funciona con la sesión del admin (los enlaces "Descargar CSV" del panel).
-
-## Avisos automáticos de recontacto (fase 2)
-
-Hoy los avisos se mandan con un toque desde Recontactos → Avisos de hoy. Para que salgan solos cada mañana hay dos caminos:
-
-- **ParrotCRM**: su plan Enterprise menciona "API integrations" y tiene un servidor MCP para Claude. Si permite enviar mensajes de WhatsApp, una tarea programada de Claude puede leer `api/export` con el token y mandarle a cada vendedor su lista desde el número de ParrotCRM. Como es WhatsApp Business API, fuera de la ventana de 24 horas necesita una plantilla aprobada por Meta (por ejemplo: "Hola {{1}}, hoy tienes {{2}} recontactos pendientes: {{3}}").
-- **WhatsApp Cloud API directa** (Meta): mismo mensaje con plantilla, desde un Worker con cron. Requiere un número registrado en la API; el número que ya usa ParrotCRM no se puede registrar en dos proveedores a la vez.
+- Parámetros: `desde`, `hasta` (día del reporte), `vendedor` (usuario), `formato` (`json`, `csv` para reportes diarios, `csv-pendientes` para clientes).
+- El JSON trae `reportes` del periodo y `pendientes`: todos los clientes con etapa, resumen, interés, mensaje sugerido, monto y último mensaje.
 
 ## Archivos
 
-- `public/reportes-vendedores/`: página (`index.html`, `assets/app.js`, `assets/app.css`, `assets/favicon.svg`).
-- `functions/reportes-vendedores/_middleware.js`: acceso con usuario y contraseña, cookie firmada, token de lectura.
-- `functions/reportes-vendedores/api/[[ruta]].js`: API (reportes, recontactos, avisos, vendedores, exportación).
-- `lib/reportes-vendedores.js`: esquema de la D1 y contraseñas (PBKDF2). Está fuera de `functions/` para no volverse ruta.
+- `public/reportes-vendedores/`: la app (`index.html`, `assets/app.js`, `assets/chats.js` que lee los zip/txt en el navegador, `assets/app.css`, `sw.js` y `manifest.webmanifest` para instalarla y recibir avisos).
+- `functions/reportes-vendedores/_middleware.js`: acceso con usuario y contraseña; `api/export` y `api/notificar` aceptan el token.
+- `functions/reportes-vendedores/api/[[ruta]].js`: API (chats, clientes, reportes, avisos, vendedores, exportación).
+- `lib/reportes-vendedores.js`: esquema de la D1, etapas y contraseñas (PBKDF2).
+- `lib/reportes-chats.js`: junta chats, actividad por día, análisis con Claude y reportes automáticos.
+- `lib/webpush.js`: avisos push (aes128gcm + VAPID) con WebCrypto.
 
-Para probarlo localmente: un `.dev.vars` en la raíz con `REPORTES_ADMIN_PASSWORD=...` y `REPORTES_API_TOKEN=...`, y luego `npx wrangler pages dev public --d1 REPORTES_DB=local`.
+Para probarlo localmente: `.dev.vars` en la raíz con `REPORTES_ADMIN_PASSWORD`, `REPORTES_API_TOKEN` y opcionalmente `ANTHROPIC_API_KEY`, y luego `npx wrangler pages dev public --d1 REPORTES_DB=local --r2 REPORTES_R2=local`.

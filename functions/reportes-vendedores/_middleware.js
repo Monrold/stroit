@@ -2,7 +2,7 @@
 //
 // Cloudflare Pages → Settings → Variables and Secrets (como Secret, en Production):
 //   REPORTES_ADMIN_PASSWORD  contraseña del administrador (usuario "admin"). Obligatoria.
-//   REPORTES_API_TOKEN       token para leer los datos desde fuera (Claude, hojas de cálculo). Opcional.
+//   REPORTES_API_TOKEN       token para leer los datos (api/export) y disparar los avisos diarios (api/notificar). Opcional.
 // Binding D1: REPORTES_DB (base "reportes-vendedores").
 //
 // Los vendedores viven en la tabla usuarios de la D1; el administrador les pone contraseña
@@ -15,6 +15,8 @@ const BASE = '/reportes-vendedores';
 const LOGIN = BASE + '/acceso';
 const SALIR = BASE + '/salir';
 const EXPORT = BASE + '/api/export';
+const NOTIFICAR = BASE + '/api/notificar';
+const CON_TOKEN = new Set([EXPORT, NOTIFICAR]); // aceptan REPORTES_API_TOKEN
 const COOKIE = 'reportes_vendedores';
 const SESION_DIAS = 30;
 
@@ -78,6 +80,10 @@ function paginaAcceso(error, status = 200, usuarioPrevio = '') {
 <meta property="og:title" content="Reportes de vendedores">
 <meta property="og:description" content="Reporte semanal y recontactos pendientes.">
 <link rel="icon" href="${BASE}/assets/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="${BASE}/manifest.webmanifest">
+<link rel="apple-touch-icon" href="${BASE}/assets/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reportes">
 <meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -154,7 +160,8 @@ export async function onRequest(context) {
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (path === BASE + '/assets/favicon.svg') return next();
+  // La app instalable pide su manifest, íconos y service worker sin sesión
+  if (/^\/reportes-vendedores\/(assets\/(favicon\.svg|icon-\d+\.png|apple-touch-icon\.png)|manifest\.webmanifest|sw\.js)$/.test(path)) return next();
 
   if (!env.REPORTES_ADMIN_PASSWORD) {
     return new Response('Reportes no configurados: falta REPORTES_ADMIN_PASSWORD.', { status: 503 });
@@ -162,12 +169,12 @@ export async function onRequest(context) {
   const db = env.REPORTES_DB || null;
   if (db) await esquema(db);
 
-  // Lectura externa con token (Claude, Sheets). No usa cookie.
-  if (path === EXPORT) {
+  // Lectura externa y avisos programados con token (Claude, GitHub Actions). No usan cookie.
+  if (CON_TOKEN.has(path)) {
     const auth = request.headers.get('Authorization') || '';
     const token = auth.startsWith('Bearer ') ? auth.slice(7) : url.searchParams.get('token') || '';
     if (env.REPORTES_API_TOKEN && token && (await igual(token, env.REPORTES_API_TOKEN))) {
-      data.usuario = { id: 'token', nombre: 'Token', admin: true, soloLectura: true };
+      data.usuario = { id: 'token', nombre: 'Token', admin: true, soloLectura: path === EXPORT, porToken: true };
       return next();
     }
     // Sin token válido, se acepta la sesión del administrador (botón Descargar CSV)
@@ -183,7 +190,7 @@ export async function onRequest(context) {
   }
 
   const usuario = await usuarioDeCookie(request, env, db);
-  if (!usuario || (path === EXPORT && !usuario.admin)) {
+  if (!usuario || (CON_TOKEN.has(path) && !usuario.admin)) {
     if (path.startsWith(BASE + '/api/')) return json({ error: 'sin_sesion', mensaje: 'Inicia sesión de nuevo.' }, 401);
     return paginaAcceso('', 200);
   }

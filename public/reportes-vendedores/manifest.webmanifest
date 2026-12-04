@@ -1,0 +1,14 @@
+{
+  "name": "Reportes de vendedores",
+  "short_name": "Reportes",
+  "start_url": "/reportes-vendedores/",
+  "scope": "/reportes-vendedores/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "es-MX",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

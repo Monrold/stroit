@@ -109,3 +109,64 @@ th{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;le
 .nuevo-pend form{margin-top:12px}
 .nuevo-pend .actions{margin-top:4px;border:0;padding-top:0}
 .falta{background:#fde8eb;border-left:4px solid var(--rojo);padding:8px 10px;font-size:13px;margin:0 0 14px;color:#6d0012}
+
+/* Etapas del embudo */
+.etq{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px;background:#eee;color:#333;text-transform:uppercase;letter-spacing:.04em}
+.etq-nuevo{background:#ececec;color:#444}
+.etq-perfilado{background:#e6eefc;color:#1f4fa3}
+.etq-cotizado{background:#fff1d6;color:#8a5a00}
+.etq-negociacion{background:#f1e6fc;color:#6a2fa3}
+.etq-vendido{background:#dff3e6;color:#16673a}
+.etq-perdido{background:#f6e3e3;color:#8a1f1f}
+.sel-etapa{font-size:13px!important;padding:5px 6px!important;border:1px solid var(--line);border-radius:6px;background:#fff;width:auto!important;display:inline-block!important;margin:0!important}
+.lista li.cli{display:block}
+.cli-fila{display:flex;align-items:center;gap:12px}
+.cli-paso{margin-top:10px;background:#fff8e8;border:1px solid #f0d9a6;border-radius:8px;padding:10px 12px;font-size:14px}
+.cli-paso p{margin:0 0 8px}
+.cli-paso .motivo{font:inherit;font-size:15px;padding:7px 9px;border:1px solid var(--line);border-radius:6px;width:100%;max-width:360px;margin-bottom:8px}
+.cli-paso .status{margin:6px 0 0}
+label.mini{display:inline-block}
+.cli-det{margin-top:10px;border-top:1px dashed #e4e4e4;padding-top:10px}
+.thumbs{display:flex;gap:10px;flex-wrap:wrap}
+.thumbs figure{margin:0;width:110px}
+.thumbs img{width:110px;height:180px;object-fit:cover;object-position:top;border-radius:6px;border:1px solid #e4e4e4;display:block}
+.thumbs figcaption{font-size:11px;color:var(--muted);margin-top:3px;display:flex;justify-content:space-between;align-items:center}
+.thumbs figcaption button{border:0;background:none;color:var(--rojo);font-size:16px;cursor:pointer;padding:0 2px}
+.det-acc{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+#np-captura span{display:block;font-weight:600;color:#8a5a00}
+.embudo{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+.emb-fila{display:grid;grid-template-columns:120px 1fr 40px;align-items:center;gap:10px;font-size:14px}
+.emb-fila b{text-align:right;font-variant-numeric:tabular-nums}
+.emb-barra{background:#f3f3f3;border-radius:4px;height:16px;overflow:hidden}
+.emb-barra i{display:block;height:100%;border-radius:4px}
+.emb-barra i.etq-nuevo{background:#bdbdbd}
+.emb-barra i.etq-perfilado{background:#7aa0e0}
+.emb-barra i.etq-cotizado{background:#e8b44c}
+.emb-barra i.etq-negociacion{background:#a985d6}
+.emb-barra i.etq-vendido{background:#4caf74}
+.emb-barra i.etq-perdido{background:#d47a7a}
+@media (max-width:640px){
+  .cli-fila{flex-wrap:wrap}
+  .emb-fila{grid-template-columns:96px 1fr 32px}
+}
+
+/* Subir chats */
+.pasos{margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.5}
+.pasos li{margin-bottom:6px}
+.subir-btns{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 4px}
+.btn-sub{display:inline-block;font-weight:600;padding:13px 20px;border-radius:999px;background:#000;color:#fff;cursor:pointer;font-size:15px}
+.btn-sub.sec{background:#fff;color:#000;border:1px solid #000}
+@media (hover:none){.solo-escritorio{display:none}}
+.subidas{margin-top:14px}
+.subidas .ok{color:var(--verde)}
+.subidas .err{color:var(--rojo)}
+.volver{display:inline-block;margin-bottom:10px;color:#000;font-size:14px}
+.cli-res{font-size:14px;margin:0 0 8px}
+.cli-res b{font-weight:600}
+.sug{background:#eef7f0;border:1px solid #cfe7d6;border-radius:8px;padding:10px 12px;font-size:14px;white-space:pre-wrap;margin:6px 0}
+.chat{max-height:340px;overflow:auto;border:1px solid #eee;border-radius:8px;padding:8px;background:#f6f5f2;display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.msg{max-width:85%;padding:6px 9px;border-radius:8px;font-size:13px;white-space:pre-wrap;background:#fff;align-self:flex-start}
+.msg.yo{background:#dcf5d9;align-self:flex-end}
+.msg small{display:block;color:#888;font-size:10px;margin-top:2px}
+.avisos-push{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f6f6f5;border-radius:10px;padding:12px 14px;margin-bottom:18px;font-size:14px}
+.avisos-push span{display:block;color:var(--muted);font-size:13px;margin-top:2px}

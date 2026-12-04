@@ -61,11 +61,14 @@
     tabs.forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); });
     document.querySelectorAll('[data-vista]').forEach(function (s) { s.hidden = s.dataset.vista !== tab; });
     if (tab === 'panel') cargarPanel();
+    if (tab === 'reporte') cargarSemana();
     if (tab === 'recontactos') cargarRecontactos();
     if (tab === 'vendedores') cargarVendedores();
     try { history.replaceState(null, '', '#' + tab); } catch (e) { /* nada */ }
   }
   tabs.forEach(function (b) { b.addEventListener('click', function () { mostrar(b.dataset.tab); }); });
+  document.getElementById('volver-panel').addEventListener('click', function (ev) { ev.preventDefault(); mostrar('panel'); });
+  document.getElementById('ir-reporte').addEventListener('click', function () { mostrar('reporte'); });
 
   // ---------- formulario de reporte ----------
   var form = $('form-reporte');
@@ -205,6 +208,14 @@
           : '';
       }
 
+      var maxE = Math.max.apply(null, d.embudo.map(function (x) { return x.n; }).concat([1]));
+      var totalE = d.embudo.reduce(function (t, x) { return t + x.n; }, 0);
+      $('embudo').innerHTML = totalE
+        ? '<h3>Embudo de clientes</h3><p class="hint-c">Clientes registrados en el periodo, según la etapa en que van.</p><div class="embudo">' +
+          d.embudo.map(function (x) {
+            return '<div class="emb-fila"><span>' + esc(x.nombre) + '</span><div class="emb-barra"><i class="etq-' + x.etapa + '" style="width:' + (x.n ? Math.max(2, Math.round((x.n / maxE) * 100)) : 0) + '%"></i></div><b>' + x.n + '</b></div>';
+          }).join('') + '</div>'
+        : '';
       $('por-semana').innerHTML = d.porSemana.length
         ? '<h3>Por semana</h3><div class="tabla-scroll"><table><thead><tr><th>Semana</th><th>Días</th><th>Conv.</th><th>Cotiz.</th><th>Ventas</th><th>Monto</th></tr></thead><tbody>' +
           d.porSemana.map(function (w) {
@@ -247,29 +258,108 @@
   }
   [fAnio, fMes, fVend].forEach(function (s) { s.addEventListener('change', cargarPanel); });
 
-  // ---------- recontactos ----------
-  var pEstado = $('p-estado'), pVend = $('p-vendedor');
+  // ---------- clientes (recontactos y etapas) ----------
+  var pEstado = $('p-estado'), pVend = $('p-vendedor'), pVista = $('p-vista');
+  function etapa(id) {
+    var l = (yo && yo.etapas) || [];
+    for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i];
+    return { id: id, nombre: id };
+  }
+  function selectEtapas(actual) {
+    return (yo.etapas || []).map(function (e) {
+      return '<option value="' + e.id + '"' + (e.id === actual ? ' selected' : '') + '>' + esc(e.nombre) + '</option>';
+    }).join('');
+  }
+  function horaCorta(t) { return corta(t.slice(0, 10)) + ' ' + t.slice(11, 16); }
 
-  function itemRecontacto(p) {
+  function itemCliente(p) {
     var li = document.createElement('li');
+    li.className = 'cli';
     var tel = telWa(p.telefono);
+    var e = etapa(p.etapa);
     li.innerHTML =
-      '<div class="l-main"><div class="l-top">' + esc(p.cliente) + '<span class="r-fecha">' + esc(p.estado === 'hecho' ? 'Hecho' : corta(p.fecha)) + '</span></div>' +
-      '<div class="l-sub">' + (yo.admin ? esc(p.vendedor_nombre || p.vendedor) + ' · ' : '') + (p.telefono ? esc(p.telefono) : 'Sin teléfono') + (p.nota ? ' · ' + esc(p.nota) : '') + '</div></div>' +
+      '<div class="cli-fila"><div class="l-main"><div class="l-top">' + esc(p.cliente) +
+      '<span class="r-fecha">' + esc(p.estado === 'hecho' ? 'Hecho' : corta(p.fecha)) + '</span>' +
+      '<span class="etq etq-' + esc(p.etapa) + '">' + esc(e.nombre) + '</span></div>' +
+      '<div class="l-sub">' + [yo.admin ? (p.vendedor_nombre || p.vendedor) : '', p.interes, p.telefono,
+        p.ultimo_mensaje ? 'último mensaje ' + horaCorta(p.ultimo_mensaje) : ''].filter(Boolean).map(esc).join(' · ') + '</div>' +
+      (p.resumen ? '<div class="l-sub">' + esc(p.resumen) + '</div>' : (p.nota ? '<div class="l-sub">' + esc(p.nota) + '</div>' : '')) +
+      '</div>' +
       '<div class="l-acc">' +
       (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '">WhatsApp</a>' : '') +
+      '<select class="sel-etapa" aria-label="Etapa">' + selectEtapas(p.etapa) + '</select>' +
       (p.estado === 'hecho'
         ? '<button class="mini" data-a="reabrir">Reabrir</button>'
-        : '<input type="date" class="r-fecha-in" value="' + esc(p.fecha) + '" aria-label="Cambiar fecha"><button class="mini neg" data-a="hecho">Hecho</button>') +
-      '</div>';
-    function cambiar(cambios) {
+        : '<input type="date" class="r-fecha-in" value="' + esc(p.fecha) + '" aria-label="Fecha de recontacto"><button class="mini neg" data-a="hecho">Hecho</button>') +
+      '<button class="mini" data-a="det">' + (p.mensajes ? 'Chat' : 'Más') + '</button>' +
+      '</div></div>' +
+      '<div class="cli-paso" hidden></div>' +
+      '<div class="cli-det" hidden></div>';
+
+    var paso = li.querySelector('.cli-paso');
+    var det = li.querySelector('.cli-det');
+    var sel = li.querySelector('.sel-etapa');
+
+    function patch(cambios) {
       cambios.id = p.id;
-      api('pendiente', { method: 'PATCH', body: cambios }).then(cargarRecontactos).catch(function (e) { alert(e.message); });
+      return api('pendiente', { method: 'PATCH', body: cambios });
     }
+    function cambiar(cambios) { patch(cambios).then(cargarRecontactos).catch(function (er) { alert(er.message); }); }
     var b;
     if ((b = li.querySelector('[data-a=hecho]'))) b.addEventListener('click', function () { cambiar({ estado: 'hecho' }); });
     if ((b = li.querySelector('[data-a=reabrir]'))) b.addEventListener('click', function () { cambiar({ estado: 'pendiente' }); });
     if ((b = li.querySelector('.r-fecha-in'))) b.addEventListener('change', function () { if (this.value) cambiar({ fecha: this.value }); });
+
+    // Corregir la etapa a mano (Perdido pide el motivo)
+    sel.addEventListener('change', function () {
+      var nueva = etapa(sel.value);
+      if (!nueva.motivo) { cambiar({ etapa: nueva.id }); return; }
+      paso.hidden = false;
+      paso.innerHTML = '<p>¿Por qué quedó en <b>' + esc(nueva.nombre) + '</b>?</p><input class="motivo" placeholder="Precio, eligió otra marca, ya no contestó…"> ' +
+        '<button class="mini neg" data-a="ok">Guardar</button> <button class="mini" data-a="cancelar">Cancelar</button><p class="status"></p>';
+      var st = paso.querySelector('.status');
+      paso.querySelector('[data-a=cancelar]').addEventListener('click', function () { sel.value = p.etapa; paso.hidden = true; });
+      paso.querySelector('[data-a=ok]').addEventListener('click', function () {
+        var m = paso.querySelector('.motivo').value.trim();
+        if (!m) { setStatus(st, 'Escribe el motivo.', 'err'); return; }
+        patch({ etapa: nueva.id, nota: (p.nota ? p.nota + ' · ' : '') + 'Motivo: ' + m })
+          .then(cargarRecontactos).catch(function (er) { setStatus(st, er.message, 'err'); });
+      });
+    });
+
+    // Detalle: mensaje sugerido y últimos mensajes del chat
+    li.querySelector('[data-a=det]').addEventListener('click', function () {
+      if (!det.hidden) { det.hidden = true; return; }
+      det.hidden = false;
+      var sug = p.sugerido
+        ? '<p class="cli-res"><b>Mensaje sugerido</b></p><div class="sug">' + esc(p.sugerido) + '</div>' +
+          '<div class="det-acc">' + (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '?text=' + encodeURIComponent(p.sugerido) + '">Enviar por WhatsApp</a>' : '') +
+          '<button class="mini" data-a="copiar">Copiar</button></div>'
+        : '';
+      det.innerHTML = sug + '<div class="chat-box"><p class="l-sub">Cargando chat…</p></div>' +
+        '<div class="det-acc"><button class="mini peligro" data-a="borrar">Eliminar cliente</button></div>';
+      var cp = det.querySelector('[data-a=copiar]');
+      if (cp) cp.addEventListener('click', function () {
+        (navigator.clipboard ? navigator.clipboard.writeText(p.sugerido) : Promise.reject()).then(function () {
+          cp.textContent = 'Copiado';
+          setTimeout(function () { cp.textContent = 'Copiar'; }, 1500);
+        }).catch(function () { prompt('Copia el mensaje:', p.sugerido); });
+      });
+      det.querySelector('[data-a=borrar]').addEventListener('click', function () {
+        if (!confirm('¿Eliminar a ' + p.cliente + ' y su chat?')) return;
+        api('pendiente?id=' + p.id, { method: 'DELETE' }).then(cargarRecontactos).catch(function (er) { alert(er.message); });
+      });
+      var box = det.querySelector('.chat-box');
+      if (!p.mensajes) { box.innerHTML = ''; return; }
+      api('chat?pendiente=' + p.id + '&ultimos=40').then(function (d) {
+        box.innerHTML = '<p class="l-sub">Últimos ' + d.mensajes.length + ' de ' + d.total + ' mensajes</p><div class="chat">' +
+          d.mensajes.map(function (m) {
+            return '<div class="msg' + (m.yo ? ' yo' : '') + '">' + esc(m.texto) + '<small>' + esc(horaCorta(m.t)) + '</small></div>';
+          }).join('') + '</div>';
+        var c = box.querySelector('.chat');
+        c.scrollTop = c.scrollHeight;
+      }).catch(function (er) { box.innerHTML = '<p class="status err">' + esc(er.message) + '</p>'; });
+    });
     return li;
   }
 
@@ -277,10 +367,10 @@
     if (!items.length) return null;
     var div = document.createElement('div');
     div.className = 'grupo ' + clase;
-    div.innerHTML = '<h3>' + titulo + ' (' + items.length + ')</h3>';
+    div.innerHTML = '<h3>' + esc(titulo) + ' (' + items.length + ')</h3>';
     var ul = document.createElement('ul');
     ul.className = 'lista';
-    items.forEach(function (p) { ul.appendChild(itemRecontacto(p)); });
+    items.forEach(function (p) { ul.appendChild(itemCliente(p)); });
     div.appendChild(ul);
     return div;
   }
@@ -293,44 +383,118 @@
       cont.innerHTML = '';
       var lista = d.pendientes;
       var grupos;
-      if (pEstado.value === 'hecho') {
-        grupos = [grupo('Hechos', '', lista)];
+      if (pVista.value === 'etapa') {
+        grupos = (yo.etapas || []).map(function (e) {
+          return grupo(e.nombre, 'etapa', lista.filter(function (p) { return p.etapa === e.id; }));
+        });
+      } else if (pEstado.value === 'hecho') {
+        grupos = [grupo('Cerrados y hechos', '', lista)];
       } else {
         var pend = lista.filter(function (p) { return p.estado === 'pendiente'; });
         grupos = [
           grupo('Atrasados', 'atrasados', pend.filter(function (p) { return p.fecha < h; })),
           grupo('Hoy', '', pend.filter(function (p) { return p.fecha === h; })),
           grupo('Próximos', '', pend.filter(function (p) { return p.fecha > h; })),
-          grupo('Hechos', '', lista.filter(function (p) { return p.estado === 'hecho'; }))
+          grupo('Cerrados y hechos', '', lista.filter(function (p) { return p.estado === 'hecho'; }))
         ];
       }
       grupos.forEach(function (g) { if (g) cont.appendChild(g); });
-      if (!cont.children.length) cont.innerHTML = '<ul class="lista"><li class="vacio">No hay recontactos.</li></ul>';
+      if (!cont.children.length) cont.innerHTML = '<ul class="lista"><li class="vacio">No hay clientes.</li></ul>';
     }).catch(function (e) {
       cont.innerHTML = '<ul class="lista"><li class="vacio">' + esc(e.message) + '</li></ul>';
     });
     if (yo.admin) cargarAvisos();
   }
-  [pEstado, pVend].forEach(function (s) { s.addEventListener('change', cargarRecontactos); });
+  [pEstado, pVend, pVista].forEach(function (s) { s.addEventListener('change', cargarRecontactos); });
 
+  // Alta rápida sin chat
   var formP = $('form-pend');
   var statusP = $('status-pend');
+  function pasoNuevo() { formP.motivo.parentNode.hidden = !etapa(formP.etapa.value).motivo; }
+  formP.etapa.addEventListener('change', pasoNuevo);
   formP.addEventListener('submit', function (ev) {
     ev.preventDefault();
+    var e = etapa(formP.etapa.value);
+    if (e.motivo && !formP.motivo.value.trim()) { setStatus(statusP, 'Escribe el motivo.', 'err'); return; }
     var btn = formP.querySelector('button[type=submit]');
     btn.disabled = true;
+    setStatus(statusP, 'Guardando…');
+    var nombre = formP.cliente.value;
+    var nota = formP.nota.value;
     api('pendiente', {
       method: 'POST',
-      body: { vendedor: formP.vendedor.value, cliente: formP.cliente.value, telefono: formP.telefono.value, fecha: formP.fecha.value, nota: formP.nota.value }
+      body: { vendedor: formP.vendedor.value, cliente: nombre, telefono: formP.telefono.value, fecha: formP.fecha.value, nota: nota }
+    }).then(function (d) {
+      if (e.id === 'nuevo') return;
+      var cambios = { id: d.id, etapa: e.id };
+      if (e.motivo) cambios.nota = (nota ? nota + ' · ' : '') + 'Motivo: ' + formP.motivo.value.trim();
+      return api('pendiente', { method: 'PATCH', body: cambios });
     }).then(function () {
-      setStatus(statusP, formP.cliente.value + ' agregado.', 'ok');
+      setStatus(statusP, nombre + ' agregado.', 'ok');
       var v = formP.vendedor.value;
       formP.reset();
       formP.vendedor.value = v;
       formP.fecha.value = sumarDias(hoy || hoyLocal(), 1);
+      pasoNuevo();
       cargarRecontactos();
-    }).catch(function (e) { setStatus(statusP, e.message, 'err'); }).then(function () { btn.disabled = false; });
+    }).catch(function (er) { setStatus(statusP, er.message, 'err'); }).then(function () { btn.disabled = false; });
   });
+
+  // ---------- subir chats ----------
+  var formS = $('form-subir');
+  var statusS = $('status-subir');
+  var listaS = $('lista-subidas');
+  function aliasDe(vendedorId) {
+    if (!yo.admin) return yo.alias || [];
+    var v = (yo.vendedores || []).filter(function (x) { return x.id === vendedorId; })[0];
+    return (v && v.alias) || [];
+  }
+  function subir(files) {
+    if (!files || !files.length) return;
+    if (yo.admin && !formS.vendedor.value) { setStatus(statusS, 'Elige el vendedor.', 'err'); return; }
+    var vendedor = formS.vendedor.value;
+    listaS.hidden = false;
+    listaS.innerHTML = '';
+    setStatus(statusS, 'Leyendo archivos…');
+    ChatsWA.extraer(files).then(function (chats) {
+      var lote = ChatsWA.prepararLote(chats, aliasDe(vendedor));
+      if (!lote.length) { setStatus(statusS, 'No encontré chats (.zip o .txt) en lo que elegiste.', 'err'); return; }
+      var ok = 0, i = 0;
+      var filas = lote.map(function (c) {
+        var li = document.createElement('li');
+        li.innerHTML = '<div class="l-main"><div class="l-top">' + esc(c.nombre || c.archivo) + '</div><div class="l-sub">' + (c.error ? '<span class="err">' + esc(c.error) + '</span>' : 'En espera…') + '</div></div>';
+        listaS.appendChild(li);
+        return li;
+      });
+      function siguiente() {
+        if (i >= lote.length) {
+          setStatus(statusS, ok + ' de ' + lote.length + ' chats listos.', ok ? 'ok' : 'err');
+          formS.reset();
+          if (yo.admin) formS.vendedor.value = vendedor;
+          return;
+        }
+        var c = lote[i], li = filas[i];
+        i++;
+        if (c.error) return siguiente();
+        var sub = li.querySelector('.l-sub');
+        setStatus(statusS, 'Subiendo ' + i + ' de ' + lote.length + '…');
+        sub.textContent = c.mensajes.length + ' mensajes · ' + (yo.claude ? 'subiendo y leyendo…' : 'subiendo…');
+        api('chat', { method: 'POST', body: { vendedor: vendedor, nombre: c.nombre, mensajes: c.mensajes } }).then(function (d) {
+          ok++;
+          var p = d.cliente;
+          sub.innerHTML = '<span class="ok">' + (d.creado ? 'Cliente nuevo' : d.nuevos ? d.nuevos + ' mensajes nuevos' : 'Sin mensajes nuevos') + '</span>' +
+            ' · <span class="etq etq-' + esc(p.etapa) + '">' + esc(etapa(p.etapa).nombre) + '</span>' +
+            (p.estado === 'pendiente' ? ' · recontactar ' + esc(corta(p.fecha)) : '') +
+            (p.resumen ? '<br>' + esc(p.resumen) : '');
+        }).catch(function (er) {
+          sub.innerHTML = '<span class="err">' + esc(er.message) + '</span>';
+        }).then(siguiente);
+      }
+      siguiente();
+    }).catch(function (er) { setStatus(statusS, er.message, 'err'); });
+  }
+  formS.archivos.addEventListener('change', function () { subir(this.files); });
+  formS.carpeta.addEventListener('change', function () { subir(this.files); });
 
   function cargarAvisos() {
     var box = $('avisos');
@@ -428,6 +592,56 @@
     });
   }
 
+  // ---------- avisos push ----------
+  var esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  var instalada = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  function claveVapid(b64) {
+    var t = b64.replace(/-/g, '+').replace(/_/g, '/');
+    var bin = atob(t + '==='.slice((t.length + 3) % 4));
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function prepararAvisos() {
+    var box = $('avisos-push'), txt = $('push-txt'), btn = $('push-btn');
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('sw.js', { scope: './' }).then(function (reg) {
+      if (!('PushManager' in window) || !yo.vapid) {
+        if (esIOS && !instalada) {
+          box.hidden = false;
+          txt.textContent = 'En iPhone: toca Compartir → Agregar a inicio, abre la app desde ahí y activa los avisos.';
+          btn.hidden = true;
+        }
+        return;
+      }
+      return reg.pushManager.getSubscription().then(function (sub) {
+        if (sub && Notification.permission === 'granted') {
+          // Renueva el registro en el servidor por si cambió de usuario
+          return api('push', { method: 'POST', body: sub.toJSON() });
+        }
+        if (Notification.permission === 'denied') return;
+        box.hidden = false;
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          Notification.requestPermission().then(function (perm) {
+            if (perm !== 'granted') throw new Error('No diste permiso de notificaciones.');
+            return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveVapid(yo.vapid) });
+          }).then(function (nueva) {
+            return api('push', { method: 'POST', body: nueva.toJSON() });
+          }).then(function () {
+            return api('push-prueba', { method: 'POST' });
+          }).then(function () {
+            txt.textContent = 'Listo. Cada mañana te llegarán tus recontactos.';
+            btn.hidden = true;
+          }).catch(function (er) {
+            txt.textContent = er.message;
+            btn.disabled = false;
+          });
+        });
+      });
+    }).catch(function () { /* sin service worker */ });
+  }
+
   // ---------- inicio ----------
   api('yo').then(function (d) {
     yo = d;
@@ -442,9 +656,14 @@
     form.fecha.value = diaAnterior(hoy);
     form.fecha.max = hoy;
     formP.fecha.value = sumarDias(hoy, 1);
+    formP.etapa.innerHTML = selectEtapas('nuevo');
+    pasoNuevo();
     cargarSemana();
+    prepararAvisos();
+    if (!d.chats) { $('aviso-chats').textContent = 'Falta configurar el almacenamiento de chats (REPORTES_R2). Avísale a Luis.'; $('aviso-chats').hidden = false; }
+    else if (!d.claude && d.admin) { $('aviso-chats').textContent = 'Sin ANTHROPIC_API_KEY los chats se guardan, pero Claude no pone etapas ni resúmenes.'; $('aviso-chats').hidden = false; }
     var inicial = (location.hash || '').slice(1);
-    if (['panel', 'recontactos'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);
+    if (['panel', 'recontactos', 'reporte'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);
   }).catch(function (e) {
     var a = $('aviso-global');
     a.textContent = e.message;

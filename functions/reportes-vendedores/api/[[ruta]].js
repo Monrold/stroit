@@ -8,13 +8,25 @@
 //   DELETE api/reporte?id=                          → borra el reporte y sus recontactos
 //   GET    api/pendientes?estado=pendiente|hecho|todos&vendedor=  → { pendientes, hoy }
 //   POST   api/pendiente { cliente, telefono, fecha, nota, vendedor? } → recontacto suelto (sin reporte)
-//   PATCH  api/pendiente { id, estado?, fecha?, nota? }
+//   PATCH  api/pendiente { id, estado?, fecha?, nota?, etapa? }  (etapa a mano: queda fija; Perdido pide nota)
+//   DELETE api/pendiente?id=                       → borra el cliente y su chat
+//   POST   api/chat { nombre, mensajes:[{t,de,yo,texto}], vendedor?, alias? }  → junta el chat exportado y lo analiza
+//   GET    api/chat?pendiente=&ultimos=            → { cliente, mensajes }
+//   POST   api/push { endpoint, keys: { p256dh, auth } }  → activa los avisos en este equipo
+//   DELETE api/push { endpoint }
+//   POST   api/push-prueba                         → manda un aviso de prueba a mis equipos
+//   POST   api/notificar   (admin o token)         → avisos del día: recontactos de cada vendedor y resumen al admin
 //   GET    api/avisos                    (admin)    → { avisos: [...], sinReporte: [...] }
 //   GET    api/vendedores                (admin)    → { vendedores }
 //   PUT    api/vendedor { id?, nombre, telefono, password?, activo } (admin)
 //   GET    api/export?desde=&hasta=&vendedor=&formato=json|csv  (admin o token REPORTES_API_TOKEN, solo lectura)
 
-import { hashPassword } from '../../../lib/reportes-vendedores.js';
+import { hashPassword, ETAPAS } from '../../../lib/reportes-vendedores.js';
+import { clavesVapid, enviarPush } from '../../../lib/webpush.js';
+import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, analizar, recalcularReportes } from '../../../lib/reportes-chats.js';
+
+const ETAPA = Object.fromEntries(ETAPAS.map((e) => [e.id, e]));
+const DIAS_REPORTE = 60; // los chats recalculan reportes de hasta 60 días atrás
 
 const ZONA = 'America/Mexico_City';
 const MAX_PENDIENTES = 60;
@@ -122,8 +134,21 @@ async function listarReportes(db, usuario, q) {
     .bind(...aniosArgs)
     .all();
 
+  // Embudo: clientes registrados en el periodo (hora de México), por su etapa actual
+  const eArgs = [], eWhere = [];
+  const creadoMx = "datetime(p.creado, '-6 hours')";
+  if (anio) { eArgs.push(String(anio)); eWhere.push(`strftime('%Y', ${creadoMx}) = ?${eArgs.length}`); }
+  if (mes) { eArgs.push(String(mes).padStart(2, '0')); eWhere.push(`strftime('%m', ${creadoMx}) = ?${eArgs.length}`); }
+  if (vendedor) { eArgs.push(vendedor); eWhere.push(`p.vendedor = ?${eArgs.length}`); }
+  const { results: porEtapa } = await db
+    .prepare(`SELECT p.etapa, COUNT(*) AS n FROM pendientes p ${eWhere.length ? 'WHERE ' + eWhere.join(' AND ') : ''} GROUP BY p.etapa`)
+    .bind(...eArgs)
+    .all();
+  const embudo = ETAPAS.map((e) => ({ etapa: e.id, nombre: e.nombre, n: (porEtapa.find((x) => x.etapa === e.id) || {}).n || 0 }));
+
   return json({
     reportes,
+    embudo,
     totales,
     porVendedor: Object.values(por).sort((a, b) => b.monto - a.monto),
     porSemana: Object.values(semanas).sort((a, b) => (a.semana < b.semana ? 1 : -1)),
@@ -163,9 +188,9 @@ async function guardarReporte(db, usuario, b) {
 
   const fila = await db
     .prepare(
-      `INSERT INTO reportes (vendedor, fecha, semana, anio, mes, conversaciones, cotizaciones, ventas, monto, notas, creado, actualizado)
-       VALUES (?1, ?11, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
-       ON CONFLICT (vendedor, fecha) DO UPDATE SET semana = excluded.semana, anio = excluded.anio, mes = excluded.mes, conversaciones = excluded.conversaciones,
+      `INSERT INTO reportes (vendedor, fecha, semana, anio, mes, conversaciones, cotizaciones, ventas, monto, notas, manual, creado, actualizado)
+       VALUES (?1, ?11, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10, ?10)
+       ON CONFLICT (vendedor, fecha) DO UPDATE SET manual = 1, semana = excluded.semana, anio = excluded.anio, mes = excluded.mes, conversaciones = excluded.conversaciones,
          cotizaciones = excluded.cotizaciones, ventas = excluded.ventas, monto = excluded.monto,
          notas = excluded.notas, actualizado = excluded.actualizado
        RETURNING id`
@@ -193,7 +218,12 @@ async function guardarReporte(db, usuario, b) {
       );
     }
   }
-  for (const id of previosIds) if (!siguen.has(id)) ops.push(db.prepare('DELETE FROM pendientes WHERE id = ?1').bind(id));
+  // Quitar una fila borra al cliente solo si sigue como Nuevo y sin chat; si ya avanzó, se conserva sin el reporte
+  for (const id of previosIds) {
+    if (siguen.has(id)) continue;
+    ops.push(db.prepare("DELETE FROM pendientes WHERE id = ?1 AND etapa = 'nuevo' AND chat_nombre IS NULL").bind(id));
+    ops.push(db.prepare('UPDATE pendientes SET reporte = NULL WHERE id = ?1').bind(id));
+  }
   if (ops.length) await db.batch(ops);
 
   return leerReporte(db, usuario, new URLSearchParams({ fecha, vendedor }));
@@ -204,8 +234,9 @@ async function borrarReporte(db, usuario, q) {
   const r = await db.prepare('SELECT vendedor FROM reportes WHERE id = ?1').bind(id).first();
   if (!r) return json({ error: 'no_existe' }, 404);
   if (!usuario.admin && r.vendedor !== usuario.id) return json({ error: 'sin_permiso' }, 403);
+  // Los clientes del reporte se conservan (siguen en el embudo), solo se desligan
   await db.batch([
-    db.prepare('DELETE FROM pendientes WHERE reporte = ?1').bind(id),
+    db.prepare('UPDATE pendientes SET reporte = NULL WHERE reporte = ?1').bind(id),
     db.prepare('DELETE FROM reportes WHERE id = ?1').bind(id),
   ]);
   return json({ ok: true });
@@ -216,14 +247,17 @@ async function borrarReporte(db, usuario, q) {
 async function listarPendientes(db, usuario, q) {
   const estado = ['pendiente', 'hecho', 'todos'].includes(q.get('estado')) ? q.get('estado') : 'pendiente';
   const vendedor = vendedorDe(usuario, q.get('vendedor'));
+  const etapa = ETAPA[q.get('etapa')] ? q.get('etapa') : null;
   const where = [], args = [];
+  if (etapa) { args.push(etapa); where.push(`p.etapa = ?${args.length}`); }
   if (estado !== 'todos') { args.push(estado); where.push(`p.estado = ?${args.length}`); }
   if (vendedor) { args.push(vendedor); where.push(`p.vendedor = ?${args.length}`); }
   const { results } = await db
     .prepare(
-      `SELECT p.*, u.nombre AS vendedor_nombre FROM pendientes p LEFT JOIN usuarios u ON u.id = p.vendedor
+      `SELECT p.*, u.nombre AS vendedor_nombre
+       FROM pendientes p LEFT JOIN usuarios u ON u.id = p.vendedor
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-       ORDER BY ${estado === 'hecho' ? 'p.actualizado DESC' : 'p.fecha, p.id'} LIMIT 500`
+       ORDER BY ${estado === 'hecho' ? 'p.actualizado DESC' : 'p.fecha, p.id'} LIMIT 1000`
     )
     .bind(...args)
     .all();
@@ -237,19 +271,29 @@ async function nuevoPendiente(db, usuario, b) {
   if (!cliente) return json({ error: 'cliente', mensaje: 'Escribe el nombre del cliente.' }, 400);
   if (!esFecha(b.fecha)) return json({ error: 'fecha_invalida', mensaje: 'Elige la fecha de recontacto.' }, 400);
   const ahora = new Date().toISOString();
-  await db
-    .prepare("INSERT INTO pendientes (vendedor, reporte, cliente, telefono, fecha, nota, estado, creado, actualizado) VALUES (?1, NULL, ?2, ?3, ?4, ?5, 'pendiente', ?6, ?6)")
+  const fila = await db
+    .prepare("INSERT INTO pendientes (vendedor, reporte, cliente, telefono, fecha, nota, estado, creado, actualizado) VALUES (?1, NULL, ?2, ?3, ?4, ?5, 'pendiente', ?6, ?6) RETURNING id")
     .bind(vendedor, cliente, telefono(b.telefono), b.fecha, texto(b.nota, 500), ahora)
-    .run();
-  return json({ ok: true });
+    .first();
+  return json({ ok: true, id: fila.id });
 }
 
-async function cambiarPendiente(db, usuario, b) {
+async function cambiarPendiente(db, env, usuario, b) {
   const id = Number(b.id);
-  const p = await db.prepare('SELECT vendedor FROM pendientes WHERE id = ?1').bind(id).first();
+  const p = await db.prepare('SELECT vendedor, nota, etapa FROM pendientes WHERE id = ?1').bind(id).first();
   if (!p) return json({ error: 'no_existe' }, 404);
   if (!usuario.admin && p.vendedor !== usuario.id) return json({ error: 'sin_permiso' }, 403);
   const sets = [], args = [];
+  let logEtapa = null;
+  if (b.etapa !== undefined) {
+    const e = ETAPA[b.etapa];
+    if (!e) return json({ error: 'etapa_invalida' }, 400);
+    if (e.motivo && !texto(b.nota ?? '', 500)) return json({ error: 'falta_motivo', mensaje: `Escribe por qué quedó en ${e.nombre}.` }, 400);
+    args.push(e.id); sets.push(`etapa = ?${args.length}`, 'etapa_fija = 1');
+    logEtapa = e.id;
+    if (e.cierra && b.estado === undefined) b.estado = 'hecho';
+    if (!e.cierra && ETAPA[p.etapa]?.cierra && b.estado === undefined) b.estado = 'pendiente'; // se reabre
+  }
   if (b.estado !== undefined) {
     if (!['pendiente', 'hecho'].includes(b.estado)) return json({ error: 'estado_invalido' }, 400);
     args.push(b.estado); sets.push(`estado = ?${args.length}`);
@@ -263,7 +307,210 @@ async function cambiarPendiente(db, usuario, b) {
   args.push(new Date().toISOString()); sets.push(`actualizado = ?${args.length}`);
   args.push(id);
   await db.prepare(`UPDATE pendientes SET ${sets.join(', ')} WHERE id = ?${args.length}`).bind(...args).run();
+  if (logEtapa) {
+    const hoy = hoyMx();
+    await db
+      .prepare("INSERT INTO etapas_log (pendiente, vendedor, etapa, fecha, origen, creado) VALUES (?1, ?2, ?3, ?4, 'manual', ?5) ON CONFLICT (pendiente, etapa) DO NOTHING")
+      .bind(id, p.vendedor, logEtapa, hoy, new Date().toISOString())
+      .run();
+    await recalcularReportes(db, p.vendedor, [hoy], lunes);
+  }
   return json({ ok: true });
+}
+
+// ---------- chats de WhatsApp ----------
+
+async function pendienteDe(db, usuario, id) {
+  const p = await db.prepare('SELECT * FROM pendientes WHERE id = ?1').bind(Number(id)).first();
+  if (!p) return { error: json({ error: 'no_existe' }, 404) };
+  if (!usuario.admin && p.vendedor !== usuario.id) return { error: json({ error: 'sin_permiso' }, 403) };
+  return { p };
+}
+
+async function subirChat(db, env, usuario, b) {
+  const r2 = env.REPORTES_R2;
+  if (!r2) return json({ error: 'sin_r2', mensaje: 'Falta enlazar el almacenamiento REPORTES_R2 para los chats.' }, 503);
+  const vendedor = vendedorDe(usuario, b.vendedor);
+  const vend = vendedor && (await db.prepare('SELECT id, nombre, alias FROM usuarios WHERE id = ?1').bind(vendedor).first());
+  if (!vend) return json({ error: 'vendedor_invalido', mensaje: 'Elige un vendedor.' }, 400);
+  const nombre = texto(b.nombre, 120);
+  const clave = normalizarNombre(nombre);
+  if (!clave) return json({ error: 'nombre', mensaje: 'No se encontró el nombre del cliente en el archivo.' }, 400);
+  const entrantes = limpiarMensajes(b.mensajes);
+  if (!entrantes.length) return json({ error: 'vacio', mensaje: 'El archivo no trae mensajes.' }, 400);
+  if (!entrantes.some((m) => m.yo)) return json({ error: 'sin_vendedor', mensaje: 'No se reconoció quién es el vendedor en este chat.' }, 400);
+
+  const ahora = new Date().toISOString();
+  const hoy = hoyMx();
+  let p = await db.prepare('SELECT * FROM pendientes WHERE vendedor = ?1 AND chat_nombre = ?2').bind(vendedor, clave).first();
+  let creado = false;
+  if (!p) {
+    const tel = /^\+?\d[\d\s-]{7,}$/.test(nombre) ? telefono(nombre) : '';
+    p = await db
+      .prepare("INSERT INTO pendientes (vendedor, cliente, telefono, fecha, nota, estado, etapa, chat_nombre, creado, actualizado) VALUES (?1, ?2, ?3, ?4, '', 'pendiente', 'nuevo', ?5, ?6, ?6) RETURNING *")
+      .bind(vendedor, nombre, tel, hoy, clave, ahora)
+      .first();
+    creado = true;
+  }
+
+  const previos = await leerChat(r2, vendedor, p.id);
+  const { todos, nuevos } = juntar(previos, entrantes);
+  if (nuevos.length) await guardarChat(r2, vendedor, p.id, todos);
+
+  // Actividad por día de los mensajes nuevos
+  const dias = porDia(nuevos);
+  const ops = Object.entries(dias).map(([fecha, d]) =>
+    db.prepare(
+      'INSERT INTO actividad (pendiente, vendedor, fecha, enviados, recibidos) VALUES (?1, ?2, ?3, ?4, ?5) ' +
+      'ON CONFLICT (pendiente, fecha) DO UPDATE SET enviados = enviados + excluded.enviados, recibidos = recibidos + excluded.recibidos'
+    ).bind(p.id, vendedor, fecha, d.enviados, d.recibidos)
+  );
+
+  // Aprende los nombres con que aparece el vendedor en sus chats
+  const alias = new Set(JSON.parse(vend.alias || '[]'));
+  for (const m of entrantes) if (m.yo && m.de) alias.add(m.de.slice(0, 80));
+  ops.push(db.prepare('UPDATE usuarios SET alias = ?1 WHERE id = ?2').bind(JSON.stringify([...alias].slice(0, 20)), vendedor));
+
+  const ultimo = todos[todos.length - 1];
+  const clienteHabloAlFinal = ultimo && !ultimo.yo;
+  ops.push(
+    db.prepare('UPDATE pendientes SET mensajes = ?1, ultimo_mensaje = ?2, actualizado = ?3 WHERE id = ?4')
+      .bind(todos.length, ultimo ? ultimo.t : null, ahora, p.id)
+  );
+  await db.batch(ops);
+
+  // Claude lee el chat solo si hay algo nuevo
+  let analisis = null;
+  if (nuevos.length) {
+    analisis = await analizar(env, { cliente: p.cliente, vendedorNombre: vend.nombre, hoy, previo: creado ? null : p, mensajes: todos });
+  }
+  const fechasAfectadas = new Set(Object.keys(dias));
+  if (analisis) {
+    const actual = ETAPA[p.etapa] || ETAPA.nuevo;
+    const propuesta = ETAPA[analisis.etapa];
+    // Una etapa puesta a mano se respeta, salvo que el chat ya avanzó más allá
+    const aplicar = !p.etapa_fija || propuesta.orden > actual.orden;
+    const sets = ['resumen = ?1', 'interes = ?2', 'sugerido = ?3', 'analizado = ?4'];
+    const args = [texto(analisis.resumen, 400), texto(analisis.interes, 120), textoLargo(analisis.mensaje_sugerido, 600), ahora];
+    if (aplicar && propuesta.id !== p.etapa) {
+      args.push(propuesta.id); sets.push(`etapa = ?${args.length}`, 'etapa_fija = 0');
+    }
+    const etapaFinal = aplicar ? propuesta : actual;
+    if (etapaFinal.cierra) {
+      sets.push("estado = 'hecho'");
+    } else {
+      sets.push("estado = 'pendiente'");
+      const fecha = esFecha(analisis.recontactar_el) ? analisis.recontactar_el : clienteHabloAlFinal ? hoy : null;
+      if (fecha) { args.push(fecha); sets.push(`fecha = ?${args.length}`); }
+    }
+    if (typeof analisis.monto_venta === 'number' && analisis.monto_venta > 0) {
+      args.push(monto(analisis.monto_venta)); sets.push(`monto = ?${args.length}`);
+    }
+    args.push(p.id);
+    await db.prepare(`UPDATE pendientes SET ${sets.join(', ')} WHERE id = ?${args.length}`).bind(...args).run();
+    if (aplicar && propuesta.id !== 'nuevo') {
+      const fechaEtapa = esFecha(analisis.fecha_etapa) && analisis.fecha_etapa <= hoy ? analisis.fecha_etapa : (ultimo ? ultimo.t.slice(0, 10) : hoy);
+      await db
+        .prepare("INSERT INTO etapas_log (pendiente, vendedor, etapa, fecha, origen, creado) VALUES (?1, ?2, ?3, ?4, 'claude', ?5) ON CONFLICT (pendiente, etapa) DO NOTHING")
+        .bind(p.id, vendedor, propuesta.id, fechaEtapa, ahora)
+        .run();
+      fechasAfectadas.add(fechaEtapa);
+    }
+  } else if (nuevos.length && clienteHabloAlFinal && !(ETAPA[p.etapa] || {}).cierra) {
+    // Sin Claude: si el cliente escribió al final, toca responderle hoy
+    await db.prepare("UPDATE pendientes SET estado = 'pendiente', fecha = ?1 WHERE id = ?2").bind(hoy, p.id).run();
+  }
+
+  const desde = new Date(Date.now() - DIAS_REPORTE * 864e5).toISOString().slice(0, 10);
+  await recalcularReportes(db, vendedor, [...fechasAfectadas].filter((f) => f >= desde && f <= hoy), lunes);
+
+  const final = await db.prepare('SELECT * FROM pendientes WHERE id = ?1').bind(p.id).first();
+  return json({ cliente: final, creado, nuevos: nuevos.length, total: todos.length, analizado: !!analisis, claude: !!env.ANTHROPIC_API_KEY });
+}
+
+async function verChat(db, env, usuario, q) {
+  const { p, error } = await pendienteDe(db, usuario, q.get('pendiente'));
+  if (error) return error;
+  const todos = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
+  const n = Math.min(500, Math.max(1, Number(q.get('ultimos')) || 40));
+  return json({ cliente: p, total: todos.length, mensajes: todos.slice(-n) });
+}
+
+async function borrarPendiente(db, r2, usuario, q) {
+  const { p, error } = await pendienteDe(db, usuario, q.get('id'));
+  if (error) return error;
+  if (r2) await r2.delete(`chats/${p.vendedor}/${p.id}.json`);
+  await db.batch([
+    db.prepare('DELETE FROM actividad WHERE pendiente = ?1').bind(p.id),
+    db.prepare('DELETE FROM etapas_log WHERE pendiente = ?1').bind(p.id),
+    db.prepare('DELETE FROM pendientes WHERE id = ?1').bind(p.id),
+  ]);
+  return json({ ok: true });
+}
+
+// ---------- avisos push ----------
+
+async function guardarSuscripcion(db, usuario, b) {
+  const endpoint = String(b.endpoint || '');
+  const keys = b.keys || {};
+  if (!/^https:\/\//.test(endpoint) || !keys.p256dh || !keys.auth) return json({ error: 'suscripcion_invalida' }, 400);
+  await db
+    .prepare('INSERT INTO suscripciones (endpoint, usuario, p256dh, auth, creado) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (endpoint) DO UPDATE SET usuario = excluded.usuario, p256dh = excluded.p256dh, auth = excluded.auth')
+    .bind(endpoint.slice(0, 1000), usuario.id, String(keys.p256dh).slice(0, 200), String(keys.auth).slice(0, 100), new Date().toISOString())
+    .run();
+  return json({ ok: true });
+}
+
+async function avisar(db, claves, usuarioId, datos) {
+  const { results } = await db.prepare('SELECT * FROM suscripciones WHERE usuario = ?1').bind(usuarioId).all();
+  let enviados = 0;
+  for (const sub of results) {
+    try {
+      const status = await enviarPush(claves, sub, datos);
+      if (status === 404 || status === 410) await db.prepare('DELETE FROM suscripciones WHERE endpoint = ?1').bind(sub.endpoint).run();
+      else if (status < 300) enviados++;
+    } catch (e) { console.error('push', e); }
+  }
+  return enviados;
+}
+
+function listaNombres(nombres) {
+  const n = nombres.slice(0, 3);
+  const resto = nombres.length - n.length;
+  return n.join(', ') + (resto > 0 ? ` y ${resto} más` : '');
+}
+
+async function notificar(db) {
+  const claves = await clavesVapid(db);
+  const hoy = hoyMx();
+  const ayer = diaAnterior(hoy);
+  const { results: vendedores } = await db.prepare('SELECT id, nombre FROM usuarios WHERE activo = 1 AND pass_hash IS NOT NULL ORDER BY nombre').all();
+  const resumen = [];
+  const sinChats = [];
+  let enviados = 0;
+  for (const v of vendedores) {
+    const { results: pend } = await db
+      .prepare("SELECT cliente, fecha FROM pendientes WHERE vendedor = ?1 AND estado = 'pendiente' AND fecha <= ?2 ORDER BY fecha")
+      .bind(v.id, hoy)
+      .all();
+    const subio = await db.prepare('SELECT 1 FROM actividad WHERE vendedor = ?1 AND fecha = ?2 LIMIT 1').bind(v.id, ayer).first();
+    if (!subio) sinChats.push(v.nombre);
+    if (!pend.length && subio) continue;
+    const partes = [];
+    if (pend.length) partes.push(`Tienes ${pend.length} recontacto${pend.length === 1 ? '' : 's'} hoy: ${listaNombres(pend.map((p) => p.cliente))}.`);
+    if (!subio) partes.push('No olvides subir tus chats de ayer.');
+    if (pend.length) resumen.push(`${v.nombre} ${pend.length}`);
+    enviados += await avisar(db, claves, v.id, {
+      title: pend.length ? 'Recontactos de hoy' : 'Sube tus chats',
+      body: partes.join(' '),
+      url: '/reportes-vendedores/#' + (pend.length ? 'recontactos' : 'subir'),
+    });
+  }
+  const cuerpoAdmin =
+    (resumen.length ? `Recontactos hoy: ${resumen.join(', ')}.` : 'Nadie tiene recontactos para hoy.') +
+    (sinChats.length ? ` Sin chats de ayer: ${sinChats.join(', ')}.` : '');
+  enviados += await avisar(db, claves, 'admin', { title: 'Vendedores hoy', body: cuerpoAdmin, url: '/reportes-vendedores/#recontactos' });
+  return json({ ok: true, enviados, hoy });
 }
 
 // Mensaje corto para avisar a cada vendedor de sus recontactos de hoy y atrasados (sin asteriscos)
@@ -379,7 +626,8 @@ async function exportar(db, q) {
   const pArgs = vendedor ? [vendedor] : [];
   const { results: pendientes } = await db
     .prepare(
-      `SELECT p.id, p.vendedor, u.nombre AS vendedor_nombre, p.reporte, p.cliente, p.telefono, p.fecha, p.nota, p.estado, p.creado, p.actualizado
+      `SELECT p.id, p.vendedor, u.nombre AS vendedor_nombre, p.reporte, p.cliente, p.telefono, p.fecha, p.nota, p.estado, p.etapa, p.resumen, p.interes, p.sugerido,
+        p.monto, p.mensajes, p.ultimo_mensaje, p.creado, p.actualizado
        FROM pendientes p LEFT JOIN usuarios u ON u.id = p.vendedor ${vendedor ? 'WHERE p.vendedor = ?1' : ''} ORDER BY p.fecha, p.id`
     )
     .bind(...pArgs)
@@ -389,7 +637,7 @@ async function exportar(db, q) {
   if (formato === 'csv' || formato === 'csv-pendientes') {
     const esPend = formato === 'csv-pendientes';
     const cuerpoCsv = esPend
-      ? csv(pendientes, ['vendedor_nombre', 'cliente', 'telefono', 'fecha', 'estado', 'nota', 'creado'])
+      ? csv(pendientes, ['vendedor_nombre', 'cliente', 'telefono', 'etapa', 'interes', 'resumen', 'fecha', 'estado', 'nota', 'monto', 'ultimo_mensaje', 'creado'])
       : csv(reportes, ['vendedor_nombre', 'fecha', 'semana', 'anio', 'mes', 'conversaciones', 'cotizaciones', 'ventas', 'monto', 'notas', 'actualizado']);
     return new Response(cuerpoCsv, {
       headers: {
@@ -415,13 +663,20 @@ export async function onRequest({ request, env, params, data }) {
   const q = new URL(request.url).searchParams;
 
   if (ruta === 'export' && metodo === 'GET' && usuario.admin) return exportar(db, q);
+  if (ruta === 'notificar' && metodo === 'POST' && usuario.admin) return notificar(db);
+  if (usuario.porToken) return json({ error: 'no_encontrado' }, 404);
   if (usuario.soloLectura) return json({ error: 'solo_lectura' }, 403);
 
   if (ruta === 'yo' && metodo === 'GET') {
-    const out = { id: usuario.id, nombre: usuario.nombre, admin: usuario.admin, hoy: hoyMx() };
+    const out = { id: usuario.id, nombre: usuario.nombre, admin: usuario.admin, hoy: hoyMx(), etapas: ETAPAS, chats: !!env.REPORTES_R2, claude: !!env.ANTHROPIC_API_KEY,
+      vapid: (await clavesVapid(db)).publica };
+    if (!usuario.admin) {
+      const f = await db.prepare('SELECT alias FROM usuarios WHERE id = ?1').bind(usuario.id).first();
+      out.alias = JSON.parse((f && f.alias) || '[]');
+    }
     if (usuario.admin) {
-      const { results } = await db.prepare('SELECT id, nombre, activo FROM usuarios ORDER BY nombre').all();
-      out.vendedores = results;
+      const { results } = await db.prepare('SELECT id, nombre, activo, alias FROM usuarios ORDER BY nombre').all();
+      out.vendedores = results.map((v) => ({ ...v, alias: JSON.parse(v.alias || '[]') }));
     }
     return json(out);
   }
@@ -430,8 +685,22 @@ export async function onRequest({ request, env, params, data }) {
   if (ruta === 'reporte' && metodo === 'PUT') return guardarReporte(db, usuario, await cuerpo(request));
   if (ruta === 'reporte' && metodo === 'DELETE') return borrarReporte(db, usuario, q);
   if (ruta === 'pendientes' && metodo === 'GET') return listarPendientes(db, usuario, q);
+  const r2 = env.REPORTES_R2 || null;
+  if (ruta === 'push' && metodo === 'POST') return guardarSuscripcion(db, usuario, await cuerpo(request));
+  if (ruta === 'push' && metodo === 'DELETE') {
+    const b = await cuerpo(request);
+    await db.prepare('DELETE FROM suscripciones WHERE endpoint = ?1 AND usuario = ?2').bind(String(b.endpoint || ''), usuario.id).run();
+    return json({ ok: true });
+  }
+  if (ruta === 'push-prueba' && metodo === 'POST') {
+    const n = await avisar(db, await clavesVapid(db), usuario.id, { title: 'Avisos activados', body: 'Así te llegarán tus recontactos cada mañana.', url: '/reportes-vendedores/#recontactos' });
+    return json({ ok: true, enviados: n });
+  }
+  if (ruta === 'pendiente' && metodo === 'DELETE') return borrarPendiente(db, r2, usuario, q);
+  if (ruta === 'chat' && metodo === 'POST') return subirChat(db, env, usuario, await cuerpo(request));
+  if (ruta === 'chat' && metodo === 'GET') return verChat(db, env, usuario, q);
   if (ruta === 'pendiente' && metodo === 'POST') return nuevoPendiente(db, usuario, await cuerpo(request));
-  if (ruta === 'pendiente' && metodo === 'PATCH') return cambiarPendiente(db, usuario, await cuerpo(request));
+  if (ruta === 'pendiente' && metodo === 'PATCH') return cambiarPendiente(db, env, usuario, await cuerpo(request));
 
   if (usuario.admin) {
     if (ruta === 'avisos' && metodo === 'GET') return avisos(db);
