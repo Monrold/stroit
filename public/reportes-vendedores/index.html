@@ -29,10 +29,18 @@
   </nav>
 </header>
 <div id="aviso-global" class="aviso" hidden></div>
+<div class="demo-barra" id="demo-barra" hidden>
+  <span><b>Modo demo</b> · estás viendo clientes y vendedores ficticios</span>
+  <span class="demo-acc"><button type="button" class="mini" id="demo-recorrido">Ver recorrido</button><button type="button" class="mini peligro" id="demo-borrar">Eliminar demo</button></span>
+</div>
 
 <main class="wrap">
   <!-- SUBIR CHATS -->
   <section class="panel" data-vista="subir">
+    <div class="demo-box solo-admin" id="demo-box" hidden>
+      <div><b>¿Quieres ver cómo funciona?</b><span>Carga un demo con dos vendedores y diez clientes ficticios, recórrelo paso a paso y al final bórralo con un botón.</span></div>
+      <button type="button" class="mini neg" id="demo-cargar">Cargar demo</button>
+    </div>
     <div class="avisos-push" id="avisos-push" hidden>
       <div><b>Avisos de recontacto</b><span id="push-txt">Recibe cada mañana tus clientes por recontactar.</span></div>
       <button type="button" class="mini neg" id="push-btn">Activar</button>
@@ -218,6 +226,11 @@
   </div>
 </template>
 
+<div class="tour" id="tour" hidden>
+  <div class="tour-paso" id="tour-paso"></div>
+  <p id="tour-texto"></p>
+  <div class="tour-acc"><button type="button" class="mini" id="tour-salir">Salir</button><span><button type="button" class="mini" id="tour-atras">Atrás</button> <button type="button" class="mini neg" id="tour-sig">Siguiente</button></span></div>
+</div>
 <script src="assets/chats.js"></script>
 <script src="assets/app.js"></script>
 <dialog id="conversacion" class="conv">

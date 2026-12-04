@@ -67,6 +67,12 @@ function lunes(iso) {
   return d.toISOString().slice(0, 10);
 }
 
+function sumarDias(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
 // Día hábil anterior (lunes a sábado): el reporte se captura a la mañana siguiente
 function diaAnterior(iso) {
   const d = new Date(iso + 'T00:00:00Z');
@@ -456,11 +462,11 @@ async function porAnalizar(db, env, q) {
   const { results } = await db
     .prepare(
       `SELECT p.*, u.nombre AS vendedor_nombre FROM pendientes p JOIN usuarios u ON u.id = p.vendedor
-       WHERE p.por_analizar = 1 OR p.pide_mensaje = 1 ORDER BY p.pide_mensaje DESC, p.ultimo_mensaje DESC LIMIT ?1`
+       WHERE (p.por_analizar = 1 OR p.pide_mensaje = 1) AND p.vendedor NOT LIKE 'demo-%' ORDER BY p.pide_mensaje DESC, p.ultimo_mensaje DESC LIMIT ?1`
     )
     .bind(limite)
     .all();
-  const total = await db.prepare('SELECT SUM(por_analizar = 1) AS chats, SUM(pide_mensaje = 1) AS mensajes FROM pendientes').first();
+  const total = await db.prepare("SELECT SUM(por_analizar = 1) AS chats, SUM(pide_mensaje = 1) AS mensajes FROM pendientes WHERE vendedor NOT LIKE 'demo-%'").first();
   const clientes = [];
   for (const p of results) {
     const mensajes = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
@@ -511,6 +517,93 @@ async function guardarAnalisis(db, env, b) {
   }
   for (const [v, fechas] of Object.entries(porVendedor)) await recalcularReportes(db, v, [...fechas], lunes);
   return json({ guardados: out.filter((x) => x.ok).length, resultados: out });
+}
+
+
+// ---------- modo demo (solo admin): datos ficticios que se borran con un botón ----------
+// Todo lo del demo cuelga de vendedores con id "demo-…" (sin contraseña: no entran, no reciben avisos ni pasan por la revisión de Claude).
+const DEMO_VENDEDORES = [['demo-valeria', 'Valeria (demo)'], ['demo-marco', 'Marco (demo)']];
+const DEMO_CLIENTES = [
+  // vendedor, cliente, teléfono, días atrás del chat, conversación [yo?, texto], análisis (recontactar: días desde hoy)
+  ['demo-valeria', 'Mariana Torres', '4491112233', 6,
+    [[0, 'Hola, vi su anuncio de Dekton para cocina'], [1, '¡Hola Mariana! Con gusto. ¿Qué medidas tiene tu cocina?'], [0, 'Es una barra en L de 3.2 m'], [1, 'Te mando cotización en Dekton Entzo y Aura'], [1, '<documento omitido> cotizacion-mariana.pdf'], [0, 'Me gusta el Entzo, ¿hacen descuento de contado?'], [1, 'Sí, 5% de contado'], [0, 'Déjame verlo con mi esposo y te confirmo el lunes']],
+    { etapa: 'negociacion', resumen: 'Cotizó barra en L de 3.2 m en Dekton Entzo; pidió descuento de contado y lo confirma con su esposo.', interes: 'Dekton Entzo, cocina', recontactar: 0,
+      sugerido: 'Hola Mariana, ¿pudiste platicarlo con tu esposo? Si te late el Entzo te aparto el 5% de contado esta semana.' }],
+  ['demo-valeria', 'Jorge Ramírez', '4492223344', 5,
+    [[0, 'Buenas, ¿precio de Silestone para baño?'], [1, '¡Hola Jorge! ¿Es para lavabo o regadera?'], [0, 'Lavabo de 1.20'], [1, 'Te paso opciones en Silestone Calacatta Gold y Eternal Marquina']],
+    { etapa: 'perfilado', resumen: 'Busca Silestone para lavabo de 1.20 m; se le mandaron opciones y no ha contestado.', interes: 'Silestone, baño', recontactar: -2 }],
+  ['demo-valeria', 'Ana López', '4494445566', 2,
+    [[0, 'Hola, ¿cuánto cuesta el Sensa?'], [1, '¡Hola Ana! ¿Para qué espacio es?'], [0, 'Isla de cocina 2.4 x 1'], [1, 'Te comparto cotización en Sensa Taj Mahal'], [1, '<documento omitido> cotizacion-ana.pdf'], [0, '¿Y si fuera Silestone?']],
+    { etapa: 'cotizado', resumen: 'Isla de 2.4 x 1 m; se cotizó Sensa Taj Mahal y preguntó por Silestone.', interes: 'Sensa o Silestone, isla', recontactar: 0 }],
+  ['demo-valeria', 'Constructora Albar', '4493334455', 3,
+    [[0, 'Necesitamos cubiertas para 12 departamentos'], [1, '¿Tienen planos o medidas tipo?'], [0, '<documento omitido> planos-deptos.pdf'], [1, 'Te cotizo en Dekton y Silestone'], [1, '<documento omitido> cotizacion-albar.pdf'], [0, 'Lo presento el jueves al director']],
+    { etapa: 'negociacion', resumen: 'Proyecto de 12 departamentos; lo presenta al director el jueves.', interes: 'Proyecto 12 deptos', recontactar: 4 }],
+  ['demo-valeria', 'Luis Hernández', '4495556677', 1,
+    [[0, 'Ya hice el depósito del anticipo'], [1, '¡Gracias Luis! Agendamos medición para el martes'], [0, 'Perfecto']],
+    { etapa: 'vendido', resumen: 'Pagó anticipo de cocina en Dekton Kreta; medición agendada.', interes: 'Dekton Kreta', monto_venta: 48500 }],
+  ['demo-valeria', 'Sofía Méndez', '4496667788', 0,
+    [[0, 'Hola! Me interesa una cubierta para mi cocina'], [1, '¡Hola Sofía! Con gusto, ¿qué medidas tienes?']],
+    { etapa: 'nuevo', resumen: 'Primer contacto, se le pidieron medidas.', interes: 'Cocina', recontactar: 2 }],
+  ['demo-marco', 'Ricardo Fuentes', '7711112222', 3,
+    [[0, '¿Precio de Dekton para exterior?'], [1, 'Hola Ricardo, ¿es para asador?'], [0, 'Sí, barra de asador de 2 m'], [1, '<documento omitido> cotizacion-ricardo.pdf'], [0, '¿Me lo pueden instalar en Pachuca?']],
+    { etapa: 'cotizado', resumen: 'Barra de asador de 2 m en Dekton; preguntó por instalación en Pachuca.', interes: 'Dekton exterior', recontactar: 0 }],
+  ['demo-marco', 'Hotel Real del Monte', '7713334444', 2,
+    [[0, 'Cotización para 20 lavabos de hotel'], [1, '¡Con gusto! ¿Medida estándar?'], [0, '60 x 50 cm todos']],
+    { etapa: 'perfilado', resumen: 'Hotel con 20 lavabos de 60 x 50 cm; falta cotizar.', interes: 'Proyecto hotel', recontactar: 1 }],
+  ['demo-marco', 'Patricia Ortiz', '7714445555', 1,
+    [[0, 'Ya quedó el pago completo'], [1, '¡Gracias Patricia! Instalamos el viernes']],
+    { etapa: 'vendido', resumen: 'Pagó cocina en Silestone.', interes: 'Silestone', monto_venta: 36200 }],
+  ['demo-marco', 'Laura Castillo', '7712223333', 4,
+    [[1, 'Hola Laura, ¿pudiste ver la cotización?'], [0, 'Ya no, gracias, lo compré en otro lado']],
+    { etapa: 'perdido', resumen: 'Compró con otro proveedor.', interes: 'Cocina' }],
+];
+
+async function hayDemo(db) {
+  return !!(await db.prepare("SELECT 1 FROM usuarios WHERE id LIKE 'demo-%' LIMIT 1").first());
+}
+
+async function cargarDemo(db, env, usuario) {
+  if (!env.REPORTES_R2) return json({ error: 'sin_r2', mensaje: 'Falta el almacenamiento de chats.' }, 503);
+  if (await hayDemo(db)) return json({ ok: true, ya: true });
+  const ahora = new Date().toISOString();
+  const hoy = hoyMx();
+  for (const [id, nombre] of DEMO_VENDEDORES) {
+    await db.prepare('INSERT INTO usuarios (id, nombre, telefono, activo, creado) VALUES (?1, ?2, NULL, 1, ?3)').bind(id, nombre, ahora).run();
+  }
+  const resultados = [];
+  for (const [vendedor, cliente, tel, dias, conv, an] of DEMO_CLIENTES) {
+    const dia = sumarDias(hoy, -dias);
+    const mensajes = conv.map(([yo, t], i) => ({
+      t: `${dia}T${String(10 + Math.floor((i * 9) / 60)).padStart(2, '0')}:${String((i * 9) % 60).padStart(2, '0')}:00`,
+      de: yo ? 'Tú' : cliente, yo: !!yo, texto: t,
+    }));
+    const res = await subirChat(db, env, usuario, { vendedor, nombre: cliente, mensajes });
+    const d = await res.json();
+    if (!d.cliente) continue;
+    await db.prepare('UPDATE pendientes SET telefono = ?1 WHERE id = ?2').bind(tel, d.cliente.id).run();
+    resultados.push({
+      id: d.cliente.id, etapa: an.etapa, fecha_etapa: dia, resumen: an.resumen, interes: an.interes,
+      recontactar_el: an.recontactar === undefined ? null : sumarDias(hoy, an.recontactar),
+      monto_venta: an.monto_venta || null,
+      ...(an.sugerido ? { mensaje_sugerido: an.sugerido } : {}),
+    });
+  }
+  await guardarAnalisis(db, env, { resultados });
+  return json({ ok: true, clientes: resultados.length });
+}
+
+async function borrarDemo(db, env) {
+  const { results } = await db.prepare("SELECT id, vendedor FROM pendientes WHERE vendedor LIKE 'demo-%'").all();
+  if (env.REPORTES_R2) for (const p of results) await env.REPORTES_R2.delete(`chats/${p.vendedor}/${p.id}.json`);
+  await db.batch([
+    db.prepare("DELETE FROM actividad WHERE vendedor LIKE 'demo-%'"),
+    db.prepare("DELETE FROM etapas_log WHERE vendedor LIKE 'demo-%'"),
+    db.prepare("DELETE FROM pendientes WHERE vendedor LIKE 'demo-%'"),
+    db.prepare("DELETE FROM reportes WHERE vendedor LIKE 'demo-%'"),
+    db.prepare("DELETE FROM suscripciones WHERE usuario LIKE 'demo-%'"),
+    db.prepare("DELETE FROM usuarios WHERE id LIKE 'demo-%'"),
+  ]);
+  return json({ ok: true, borrados: results.length });
 }
 
 // ---------- chats de WhatsApp ----------
@@ -851,7 +944,7 @@ async function guardarVendedor(db, b) {
   const nuevo = !id;
   if (nuevo) {
     id = slug(nombre);
-    if (!id || id === 'admin' || id === 'token') return json({ error: 'nombre', mensaje: 'Ese nombre no se puede usar.' }, 400);
+    if (!id || id === 'admin' || id === 'token' || id.startsWith('demo-')) return json({ error: 'nombre', mensaje: 'Ese nombre no se puede usar.' }, 400);
     if (await existeVendedor(db, id)) return json({ error: 'existe', mensaje: `Ya existe el usuario ${id}.` }, 400);
   } else if (!(await existeVendedor(db, id))) {
     return json({ error: 'no_existe' }, 404);
@@ -954,6 +1047,7 @@ export async function onRequest({ request, env, params, data }) {
       out.alias = JSON.parse((f && f.alias) || '[]');
     }
     if (usuario.admin) {
+      out.demo = await hayDemo(db);
       const { results } = await db.prepare('SELECT id, nombre, activo, alias FROM usuarios ORDER BY nombre').all();
       out.vendedores = results.map((v) => ({ ...v, alias: JSON.parse(v.alias || '[]') }));
     }
@@ -986,6 +1080,8 @@ export async function onRequest({ request, env, params, data }) {
   if (ruta === 'pendiente' && metodo === 'PATCH') return cambiarPendiente(db, env, usuario, await cuerpo(request));
 
   if (usuario.admin) {
+    if (ruta === 'demo' && metodo === 'POST') return cargarDemo(db, env, usuario);
+    if (ruta === 'demo' && metodo === 'DELETE') return borrarDemo(db, env);
     if (ruta === 'avisos' && metodo === 'GET') return avisos(db);
     if (ruta === 'vendedores' && metodo === 'GET') return listarVendedores(db);
     if (ruta === 'vendedor' && metodo === 'PUT') return guardarVendedor(db, await cuerpo(request));
