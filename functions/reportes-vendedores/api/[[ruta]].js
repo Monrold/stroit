@@ -23,7 +23,7 @@
 
 import { hashPassword, ETAPAS } from '../../../lib/reportes-vendedores.js';
 import { clavesVapid, enviarPush } from '../../../lib/webpush.js';
-import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, analizar, sugerirMensaje, transcripcion, recalcularReportes } from '../../../lib/reportes-chats.js';
+import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, sugerirMensaje, transcripcion, recalcularReportes } from '../../../lib/reportes-chats.js';
 
 const ETAPA = Object.fromEntries(ETAPAS.map((e) => [e.id, e]));
 const DIAS_REPORTE = 60; // los chats recalculan reportes de hasta 60 días atrás
@@ -480,21 +480,14 @@ async function subirChat(db, env, usuario, b) {
   );
   await db.batch(ops);
 
-  // Claude lee el chat solo si hay algo nuevo: al momento con ANTHROPIC_API_KEY,
-  // o en la siguiente ronda programada (plan de Claude) vía api/por-analizar
-  let analisis = null;
+  // Claude lee el chat en la revisión diaria (plan de Claude) vía api/por-analizar.
+  // ANTHROPIC_API_KEY solo se usa para los mensajes sugeridos al momento.
   const fechasAfectadas = new Set(Object.keys(dias));
   if (nuevos.length) {
     // Los mensajes nuevos dejan viejo el sugerido anterior
     await db.prepare("UPDATE pendientes SET sugerido = '', por_analizar = 1 WHERE id = ?1").bind(p.id).run();
-    if (env.ANTHROPIC_API_KEY) {
-      analisis = await analizar(env, { cliente: p.cliente, vendedorNombre: vend.nombre, hoy, previo: creado ? null : p, mensajes: todos });
-    }
   }
-  if (analisis) {
-    const f = await aplicarAnalisis(db, p, analisis, { hoy, ahora, ultimo });
-    if (f) fechasAfectadas.add(f);
-  } else if (nuevos.length && clienteHabloAlFinal && !(ETAPA[p.etapa] || {}).cierra) {
+  if (nuevos.length && clienteHabloAlFinal && !(ETAPA[p.etapa] || {}).cierra) {
     // Mientras no se analiza: si el cliente escribió al final, toca responderle hoy
     await db.prepare("UPDATE pendientes SET estado = 'pendiente', fecha = ?1 WHERE id = ?2").bind(hoy, p.id).run();
   }
@@ -503,7 +496,7 @@ async function subirChat(db, env, usuario, b) {
   await recalcularReportes(db, vendedor, [...fechasAfectadas].filter((f) => f >= desde && f <= hoy), lunes);
 
   const final = await db.prepare('SELECT * FROM pendientes WHERE id = ?1').bind(p.id).first();
-  return json({ cliente: final, creado, nuevos: nuevos.length, total: todos.length, analizado: !!analisis, claude: !!env.ANTHROPIC_API_KEY });
+  return json({ cliente: final, creado, nuevos: nuevos.length, total: todos.length, analizado: false, claude: !!env.ANTHROPIC_API_KEY });
 }
 
 async function verChat(db, env, usuario, q) {
