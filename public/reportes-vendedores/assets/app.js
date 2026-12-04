@@ -298,7 +298,7 @@
   var SERIES = [
     { key: 'llegaron', nombre: 'Llegaron', color: '#6f7680' },
     { key: 'siguieron', nombre: 'Siguieron', color: '#b9c0ca' },
-    { key: 'cerraron', nombre: 'Cerraron', color: '#c8f169' }
+    { key: 'cerraron', nombre: 'Cerraron', color: '#abd4e3' }
   ];
   var MESES_C = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   var gDatos = null, gMeses = null, gSel = -1;
@@ -1116,11 +1116,11 @@ function cargarRecontactos() {
       '<div class="il-pasos il-dos">' +
       '<div class="il-tel"><div class="il-bar">iPhone · Safari</div><div class="il-op">Copiar</div><div class="il-op on">Agregar a inicio</div><span class="il-n">⇧</span><small>Compartir → Agregar a inicio</small></div>' +
       '<div class="il-tel"><div class="il-bar">Android · Chrome</div><div class="il-op">Nueva pestaña</div><div class="il-op on">Instalar app</div><span class="il-n">⋮</span><small>Menú ⋮ → Instalar app</small></div>' +
-      '<div class="il-home"><div class="il-app"><i class="il-wa"></i><small>WhatsApp</small></div><div class="il-app"><i class="il-rep">R</i><small>Reportes</small></div><div class="il-app"><i></i><small>Fotos</small></div></div>' +
+      '<div class="il-home"><div class="il-app"><i class="il-wa"></i><small>WhatsApp</small></div><div class="il-app"><img class="il-rep" src="assets/favicon.svg" alt=""><small>Reportes</small></div><div class="il-app"><i></i><small>Fotos</small></div></div>' +
       '</div>',
     aviso:
       '<div class="il-bloqueo"><div class="il-hora">9:00</div><div class="il-fecha">sábado 5 de diciembre</div>' +
-      '<div class="il-noti"><i class="il-rep">R</i><div><b>Raquel, tienes 3 recontactos hoy</b><span>Mariana Torres, Ana López, Jorge Ramírez</span></div><small>ahora</small></div></div>',
+      '<div class="il-noti"><img class="il-rep" src="assets/favicon.svg" alt=""><div><b>Raquel, tienes 3 recontactos hoy</b><span>Mariana Torres, Ana López, Jorge Ramírez</span></div><small>ahora</small></div></div>',
     exportar:
       '<div class="il-pasos">' +
       '<div class="il-tel"><div class="il-bar">‹ <b>Mariana Torres</b></div><div class="il-msg">Me gusta el Entzo…</div><div class="il-msg yo">Sí, 5% de contado</div><span class="il-n">1</span><small>Toca el nombre</small></div>' +
