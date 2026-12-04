@@ -172,3 +172,4 @@ label.mini{display:inline-block}
 .avisos-push span{display:block;color:var(--muted);font-size:13px;margin-top:2px}
 .sug-pedir{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .sug-pedir .sug-ind{flex:1;min-width:180px}
+.espera{color:#8a6d1f}

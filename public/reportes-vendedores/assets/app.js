@@ -284,6 +284,7 @@
       '<div class="l-sub">' + [yo.admin ? (p.vendedor_nombre || p.vendedor) : '', p.interes, p.telefono,
         p.ultimo_mensaje ? 'último mensaje ' + horaCorta(p.ultimo_mensaje) : ''].filter(Boolean).map(esc).join(' · ') + '</div>' +
       (p.resumen ? '<div class="l-sub">' + esc(p.resumen) + '</div>' : (p.nota ? '<div class="l-sub">' + esc(p.nota) + '</div>' : '')) +
+      (p.por_analizar ? '<div class="l-sub espera">Claude lo revisa en la siguiente ronda (10 am, 1 pm o 5 pm)</div>' : '') +
       '</div>' +
       '<div class="l-acc">' +
       (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '">WhatsApp</a>' : '') +
@@ -331,7 +332,7 @@
     li.querySelector('[data-a=det]').addEventListener('click', function () {
       if (!det.hidden) { det.hidden = true; return; }
       det.hidden = false;
-      var puedeSugerir = yo.claude && p.mensajes && !(etapa(p.etapa) || {}).cierra;
+      var puedeSugerir = p.mensajes && !(etapa(p.etapa) || {}).cierra;
       det.innerHTML = (puedeSugerir ? '<div class="sug-box"></div>' : '') +
         '<div class="chat-box"><p class="l-sub">Cargando chat…</p></div>' +
         '<div class="det-acc"><button class="mini peligro" data-a="borrar">Eliminar cliente</button></div>';
@@ -369,6 +370,11 @@
   // Mensaje sugerido a pedido: Claude lo escribe solo cuando el vendedor lo pide
 function pintarSugerido(box, p, tel) {
   var hay = !!p.sugerido;
+  if (p.pide_mensaje) {
+    box.innerHTML = '<p class="l-sub espera">Mensaje pedido' + (p.pide_indicacion ? ' (' + esc(p.pide_indicacion) + ')' : '') +
+      '. Claude lo escribe en la siguiente ronda: 10 am, 1 pm o 5 pm.</p>';
+    return;
+  }
   box.innerHTML = (hay
     ? '<p class="cli-res"><b>Mensaje sugerido</b></p><div class="sug">' + esc(p.sugerido) + '</div>' +
       '<div class="det-acc">' + (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '?text=' + encodeURIComponent(p.sugerido) + '">Enviar por WhatsApp</a>' : '') +
@@ -389,7 +395,11 @@ function pintarSugerido(box, p, tel) {
     bt.disabled = true;
     setStatus(st, 'Claude está escribiendo…');
     api('sugerir', { method: 'POST', body: { pendiente: p.id, indicacion: box.querySelector('.sug-ind').value } })
-      .then(function (d) { p.sugerido = d.sugerido; pintarSugerido(box, p, tel); })
+      .then(function (d) {
+        if (d.pedido) { p.pide_mensaje = 1; p.pide_indicacion = box.querySelector('.sug-ind').value; }
+        else p.sugerido = d.sugerido;
+        pintarSugerido(box, p, tel);
+      })
       .catch(function (er) { bt.disabled = false; setStatus(st, er.message, 'err'); });
   });
 }
@@ -497,7 +507,7 @@ function cargarRecontactos() {
         if (c.error) return siguiente();
         var sub = li.querySelector('.l-sub');
         setStatus(statusS, 'Subiendo ' + i + ' de ' + lote.length + '…');
-        sub.textContent = c.mensajes.length + ' mensajes · ' + (yo.claude ? 'subiendo y leyendo…' : 'subiendo…');
+        sub.textContent = c.mensajes.length + ' mensajes · ' + 'subiendo…';
         api('chat', { method: 'POST', body: { vendedor: vendedor, nombre: c.nombre, mensajes: c.mensajes } }).then(function (d) {
           ok++;
           var p = d.cliente;
@@ -680,7 +690,6 @@ function cargarRecontactos() {
     cargarSemana();
     prepararAvisos();
     if (!d.chats) { $('aviso-chats').textContent = 'Falta configurar el almacenamiento de chats (REPORTES_R2). Avísale a Luis.'; $('aviso-chats').hidden = false; }
-    else if (!d.claude && d.admin) { $('aviso-chats').textContent = 'Sin ANTHROPIC_API_KEY los chats se guardan, pero Claude no pone etapas ni resúmenes.'; $('aviso-chats').hidden = false; }
     var inicial = (location.hash || '').slice(1);
     if (['panel', 'recontactos', 'reporte'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);
   }).catch(function (e) {

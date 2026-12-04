@@ -23,7 +23,7 @@
 
 import { hashPassword, ETAPAS } from '../../../lib/reportes-vendedores.js';
 import { clavesVapid, enviarPush } from '../../../lib/webpush.js';
-import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, analizar, sugerirMensaje, recalcularReportes } from '../../../lib/reportes-chats.js';
+import { normalizarNombre, limpiarMensajes, juntar, leerChat, guardarChat, porDia, analizar, sugerirMensaje, transcripcion, recalcularReportes } from '../../../lib/reportes-chats.js';
 
 const ETAPA = Object.fromEntries(ETAPAS.map((e) => [e.id, e]));
 const DIAS_REPORTE = 60; // los chats recalculan reportes de hasta 60 días atrás
@@ -318,6 +318,107 @@ async function cambiarPendiente(db, env, usuario, b) {
   return json({ ok: true });
 }
 
+// Aplica la etapa, el resumen y el recontacto que propone Claude. Devuelve la fecha de la etapa si se registró.
+async function aplicarAnalisis(db, p, analisis, { hoy, ahora, ultimo }) {
+  const clienteHabloAlFinal = ultimo && !ultimo.yo;
+  const actual = ETAPA[p.etapa] || ETAPA.nuevo;
+  const propuesta = ETAPA[analisis.etapa];
+  if (!propuesta) return null;
+  // Una etapa puesta a mano se respeta, salvo que el chat ya avanzó más allá
+  const aplicar = !p.etapa_fija || propuesta.orden > actual.orden;
+  const sets = ['resumen = ?1', 'interes = ?2', 'analizado = ?3', 'por_analizar = 0'];
+  const args = [texto(analisis.resumen, 400), texto(analisis.interes, 120), ahora];
+  if (aplicar && propuesta.id !== p.etapa) {
+    args.push(propuesta.id); sets.push(`etapa = ?${args.length}`, 'etapa_fija = 0');
+  }
+  const etapaFinal = aplicar ? propuesta : actual;
+  if (etapaFinal.cierra) {
+    sets.push("estado = 'hecho'");
+  } else {
+    sets.push("estado = 'pendiente'");
+    const fecha = esFecha(analisis.recontactar_el) ? analisis.recontactar_el : clienteHabloAlFinal ? hoy : null;
+    if (fecha) { args.push(fecha); sets.push(`fecha = ?${args.length}`); }
+  }
+  if (typeof analisis.monto_venta === 'number' && analisis.monto_venta > 0) {
+    args.push(monto(analisis.monto_venta)); sets.push(`monto = ?${args.length}`);
+  }
+  args.push(p.id);
+  await db.prepare(`UPDATE pendientes SET ${sets.join(', ')} WHERE id = ?${args.length}`).bind(...args).run();
+  if (aplicar && propuesta.id !== 'nuevo') {
+    const fechaEtapa = esFecha(analisis.fecha_etapa) && analisis.fecha_etapa <= hoy ? analisis.fecha_etapa : (ultimo ? ultimo.t.slice(0, 10) : hoy);
+    await db
+      .prepare("INSERT INTO etapas_log (pendiente, vendedor, etapa, fecha, origen, creado) VALUES (?1, ?2, ?3, ?4, 'claude', ?5) ON CONFLICT (pendiente, etapa) DO NOTHING")
+      .bind(p.id, p.vendedor, propuesta.id, fechaEtapa, ahora)
+      .run();
+    return fechaEtapa;
+  }
+  return null;
+}
+
+// ---------- rondas programadas (Claude con el plan de Luis) ----------
+
+// Lo que falta: chats con mensajes nuevos sin analizar y mensajes sugeridos pedidos
+async function porAnalizar(db, env, q) {
+  const limite = Math.min(100, Math.max(1, Number(q.get('limite')) || 40));
+  const { results } = await db
+    .prepare(
+      `SELECT p.*, u.nombre AS vendedor_nombre FROM pendientes p JOIN usuarios u ON u.id = p.vendedor
+       WHERE p.por_analizar = 1 OR p.pide_mensaje = 1 ORDER BY p.pide_mensaje DESC, p.ultimo_mensaje DESC LIMIT ?1`
+    )
+    .bind(limite)
+    .all();
+  const total = await db.prepare('SELECT SUM(por_analizar = 1) AS chats, SUM(pide_mensaje = 1) AS mensajes FROM pendientes').first();
+  const clientes = [];
+  for (const p of results) {
+    const mensajes = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
+    clientes.push({
+      id: p.id,
+      vendedor: p.vendedor_nombre,
+      cliente: p.cliente,
+      analizar: !!p.por_analizar,
+      pide_mensaje: !!p.pide_mensaje,
+      indicacion: p.pide_indicacion || '',
+      antes: { etapa: p.etapa, etapa_fija: !!p.etapa_fija, resumen: p.resumen || '', interes: p.interes || '', recontactar_el: p.fecha },
+      chat: transcripcion(mensajes),
+    });
+  }
+  return json({
+    hoy: hoyMx(),
+    etapas: ETAPAS.map((e) => e.id),
+    pendientes_total: { chats: total.chats || 0, mensajes: total.mensajes || 0 },
+    clientes,
+  });
+}
+
+// Recibe lo que decidió Claude: [{ id, etapa, fecha_etapa, resumen, interes, recontactar_el, monto_venta } | { id, mensaje_sugerido }]
+async function guardarAnalisis(db, env, b) {
+  const lista = Array.isArray(b.resultados) ? b.resultados.slice(0, 100) : [];
+  const hoy = hoyMx();
+  const ahora = new Date().toISOString();
+  const desde = new Date(Date.now() - DIAS_REPORTE * 864e5).toISOString().slice(0, 10);
+  const out = [];
+  const porVendedor = {};
+  for (const r of lista) {
+    const p = await db.prepare('SELECT * FROM pendientes WHERE id = ?1').bind(Number(r.id)).first();
+    if (!p) { out.push({ id: r.id, error: 'no_existe' }); continue; }
+    if (r.etapa !== undefined) {
+      if (!ETAPA[r.etapa]) { out.push({ id: p.id, error: 'etapa_invalida' }); continue; }
+      const mensajes = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
+      const f = await aplicarAnalisis(db, p, r, { hoy, ahora, ultimo: mensajes[mensajes.length - 1] });
+      if (f && f >= desde) (porVendedor[p.vendedor] ||= new Set()).add(f);
+    }
+    if (r.mensaje_sugerido !== undefined) {
+      await db
+        .prepare('UPDATE pendientes SET sugerido = ?1, pide_mensaje = 0, pide_indicacion = NULL WHERE id = ?2')
+        .bind(textoLargo(r.mensaje_sugerido, 600), p.id)
+        .run();
+    }
+    out.push({ id: p.id, ok: true });
+  }
+  for (const [v, fechas] of Object.entries(porVendedor)) await recalcularReportes(db, v, [...fechas], lunes);
+  return json({ guardados: out.filter((x) => x.ok).length, resultados: out });
+}
+
 // ---------- chats de WhatsApp ----------
 
 async function pendienteDe(db, usuario, id) {
@@ -379,46 +480,22 @@ async function subirChat(db, env, usuario, b) {
   );
   await db.batch(ops);
 
-  // Claude lee el chat solo si hay algo nuevo
+  // Claude lee el chat solo si hay algo nuevo: al momento con ANTHROPIC_API_KEY,
+  // o en la siguiente ronda programada (plan de Claude) vía api/por-analizar
   let analisis = null;
-  if (nuevos.length) {
-    analisis = await analizar(env, { cliente: p.cliente, vendedorNombre: vend.nombre, hoy, previo: creado ? null : p, mensajes: todos });
-  }
   const fechasAfectadas = new Set(Object.keys(dias));
+  if (nuevos.length) {
+    // Los mensajes nuevos dejan viejo el sugerido anterior
+    await db.prepare("UPDATE pendientes SET sugerido = '', por_analizar = 1 WHERE id = ?1").bind(p.id).run();
+    if (env.ANTHROPIC_API_KEY) {
+      analisis = await analizar(env, { cliente: p.cliente, vendedorNombre: vend.nombre, hoy, previo: creado ? null : p, mensajes: todos });
+    }
+  }
   if (analisis) {
-    const actual = ETAPA[p.etapa] || ETAPA.nuevo;
-    const propuesta = ETAPA[analisis.etapa];
-    // Una etapa puesta a mano se respeta, salvo que el chat ya avanzó más allá
-    const aplicar = !p.etapa_fija || propuesta.orden > actual.orden;
-    // El chat cambió: el mensaje sugerido anterior ya no aplica
-    const sets = ['resumen = ?1', 'interes = ?2', "sugerido = ''", 'analizado = ?3'];
-    const args = [texto(analisis.resumen, 400), texto(analisis.interes, 120), ahora];
-    if (aplicar && propuesta.id !== p.etapa) {
-      args.push(propuesta.id); sets.push(`etapa = ?${args.length}`, 'etapa_fija = 0');
-    }
-    const etapaFinal = aplicar ? propuesta : actual;
-    if (etapaFinal.cierra) {
-      sets.push("estado = 'hecho'");
-    } else {
-      sets.push("estado = 'pendiente'");
-      const fecha = esFecha(analisis.recontactar_el) ? analisis.recontactar_el : clienteHabloAlFinal ? hoy : null;
-      if (fecha) { args.push(fecha); sets.push(`fecha = ?${args.length}`); }
-    }
-    if (typeof analisis.monto_venta === 'number' && analisis.monto_venta > 0) {
-      args.push(monto(analisis.monto_venta)); sets.push(`monto = ?${args.length}`);
-    }
-    args.push(p.id);
-    await db.prepare(`UPDATE pendientes SET ${sets.join(', ')} WHERE id = ?${args.length}`).bind(...args).run();
-    if (aplicar && propuesta.id !== 'nuevo') {
-      const fechaEtapa = esFecha(analisis.fecha_etapa) && analisis.fecha_etapa <= hoy ? analisis.fecha_etapa : (ultimo ? ultimo.t.slice(0, 10) : hoy);
-      await db
-        .prepare("INSERT INTO etapas_log (pendiente, vendedor, etapa, fecha, origen, creado) VALUES (?1, ?2, ?3, ?4, 'claude', ?5) ON CONFLICT (pendiente, etapa) DO NOTHING")
-        .bind(p.id, vendedor, propuesta.id, fechaEtapa, ahora)
-        .run();
-      fechasAfectadas.add(fechaEtapa);
-    }
+    const f = await aplicarAnalisis(db, p, analisis, { hoy, ahora, ultimo });
+    if (f) fechasAfectadas.add(f);
   } else if (nuevos.length && clienteHabloAlFinal && !(ETAPA[p.etapa] || {}).cierra) {
-    // Sin Claude: si el cliente escribió al final, toca responderle hoy
+    // Mientras no se analiza: si el cliente escribió al final, toca responderle hoy
     await db.prepare("UPDATE pendientes SET estado = 'pendiente', fecha = ?1 WHERE id = ?2").bind(hoy, p.id).run();
   }
 
@@ -442,9 +519,13 @@ async function sugerir(db, env, usuario, b) {
   if (usuario.soloLectura) return json({ error: 'solo_lectura' }, 403);
   const { p, error } = await pendienteDe(db, usuario, b.pendiente);
   if (error) return error;
-  if (!env.ANTHROPIC_API_KEY) return json({ error: 'sin_claude', mensaje: 'Falta conectar Claude (ANTHROPIC_API_KEY).' }, 400);
   const mensajes = await leerChat(env.REPORTES_R2, p.vendedor, p.id);
   if (!mensajes.length) return json({ error: 'sin_chat', mensaje: 'Este cliente no tiene chat subido.' }, 400);
+  if (!env.ANTHROPIC_API_KEY) {
+    // Sin llave de API: queda pedido para la siguiente ronda de Claude
+    await db.prepare('UPDATE pendientes SET pide_mensaje = 1, pide_indicacion = ?1 WHERE id = ?2').bind(texto(b.indicacion, 300), p.id).run();
+    return json({ pedido: true });
+  }
   const vend = await db.prepare('SELECT nombre FROM usuarios WHERE id = ?1').bind(p.vendedor).first();
   const sugerido = await sugerirMensaje(
     env,
@@ -685,6 +766,8 @@ export async function onRequest({ request, env, params, data }) {
 
   if (ruta === 'export' && metodo === 'GET' && usuario.admin) return exportar(db, q);
   if (ruta === 'notificar' && metodo === 'POST' && usuario.admin) return notificar(db);
+  if (ruta === 'por-analizar' && metodo === 'GET' && usuario.admin) return porAnalizar(db, env, q);
+  if (ruta === 'analisis' && metodo === 'POST' && usuario.admin && !usuario.soloLectura) return guardarAnalisis(db, env, await cuerpo(request));
   if (usuario.porToken) return json({ error: 'no_encontrado' }, 404);
   if (usuario.soloLectura) return json({ error: 'solo_lectura' }, 403);
 

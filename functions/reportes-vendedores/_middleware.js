@@ -16,7 +16,7 @@ const LOGIN = BASE + '/acceso';
 const SALIR = BASE + '/salir';
 const EXPORT = BASE + '/api/export';
 const NOTIFICAR = BASE + '/api/notificar';
-const CON_TOKEN = new Set([EXPORT, NOTIFICAR]); // aceptan REPORTES_API_TOKEN
+const CON_TOKEN = new Set([EXPORT, NOTIFICAR, BASE + '/api/por-analizar', BASE + '/api/analisis']); // aceptan REPORTES_API_TOKEN
 const COOKIE = 'reportes_vendedores';
 const SESION_DIAS = 30;
 
