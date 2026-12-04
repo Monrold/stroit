@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /cesantoni-formatos/
+Disallow: /reportes-vendedores/
 Sitemap: https://stroitsurfaces.com/sitemap.xml

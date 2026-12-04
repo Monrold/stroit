@@ -1,0 +1,21 @@
+# Avisos diarios de Reportes de vendedores: a las 9:00 (hora de CDMX), de lunes a sábado,
+# manda a cada vendedor sus recontactos del día y a Luis el resumen.
+# Requiere el secret REPORTES_API_TOKEN en GitHub (Settings → Secrets and variables → Actions),
+# con el mismo valor que en Cloudflare.
+name: avisos-reportes
+
+on:
+  schedule:
+    - cron: '0 15 * * 1-6'
+  workflow_dispatch:
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mandar avisos del día
+        env:
+          TOKEN: ${{ secrets.REPORTES_API_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "Falta el secret REPORTES_API_TOKEN"; exit 0; fi
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" https://stroitsurfaces.com/reportes-vendedores/api/notificar
