@@ -308,6 +308,13 @@ async function cambiarPendiente(db, env, usuario, b) {
     args.push(b.fecha); sets.push(`fecha = ?${args.length}`);
   }
   if (b.nota !== undefined) { args.push(texto(b.nota, 500)); sets.push(`nota = ?${args.length}`); }
+  // Nombre y teléfono visibles; el nombre del chat (para juntar subidas) no cambia
+  if (b.cliente !== undefined) {
+    const nombre = texto(b.cliente, 120);
+    if (!nombre) return json({ error: 'nombre', mensaje: 'Escribe el nombre del cliente.' }, 400);
+    args.push(nombre); sets.push(`cliente = ?${args.length}`);
+  }
+  if (b.telefono !== undefined) { args.push(telefono(b.telefono)); sets.push(`telefono = ?${args.length}`); }
   if (!sets.length) return json({ error: 'sin_cambios' }, 400);
   args.push(new Date().toISOString()); sets.push(`actualizado = ?${args.length}`);
   args.push(id);
