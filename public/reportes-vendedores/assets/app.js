@@ -61,6 +61,7 @@
     tabs.forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); });
     document.querySelectorAll('[data-vista]').forEach(function (s) { s.hidden = s.dataset.vista !== tab; });
     if (tab === 'panel') cargarPanel();
+    if (tab === 'graficas') cargarGraficas();
     if (tab === 'reporte') cargarSemana();
     if (tab === 'recontactos') cargarRecontactos();
     if (tab === 'vendedores') cargarVendedores();
@@ -257,6 +258,139 @@
     }
   }
   [fAnio, fMes, fVend].forEach(function (s) { s.addEventListener('change', cargarPanel); });
+
+  // ---------- gráficas de efectividad ----------
+  var gAgrupar = $('g-agrupar'), gAnio = $('g-anio'), gVend = $('g-vendedor');
+  // Embudo ordinal: un solo tono, de claro (llegaron) a oscuro (cerraron)
+  var SERIES = [
+    { key: 'llegaron', nombre: 'Llegaron', color: '#84b9f3' },
+    { key: 'siguieron', nombre: 'Siguieron', color: '#2370cd' },
+    { key: 'cerraron', nombre: 'Cerraron', color: '#0e3d7e' }
+  ];
+  var tip = null;
+  function tooltip(html, ev) {
+    if (!tip) { tip = document.createElement('div'); tip.className = 'g-tip'; document.body.appendChild(tip); }
+    if (!html) { tip.hidden = true; return; }
+    tip.innerHTML = html; tip.hidden = false;
+    var x = ev.clientX + 14, y = ev.clientY + 14;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    if (x + w > window.innerWidth - 8) x = ev.clientX - w - 14;
+    if (y + h > window.innerHeight - 8) y = ev.clientY - h - 14;
+    tip.style.left = Math.max(8, x) + 'px'; tip.style.top = Math.max(8, y) + 'px';
+  }
+  function escala(max) {
+    if (max <= 0) return { max: 1, pasos: [0, 1] };
+    var crudo = max / 4, mag = Math.pow(10, Math.floor(Math.log10(crudo)));
+    var paso = [1, 2, 2.5, 5, 10].map(function (m) { return m * mag; }).filter(function (p) { return p >= crudo; })[0];
+    paso = Math.max(paso, max < 4 ? 1 : paso);
+    var top = Math.ceil(max / paso) * paso, pasos = [];
+    for (var v = 0; v <= top + 1e-9; v += paso) pasos.push(v);
+    return { max: top, pasos: pasos };
+  }
+  function corto(n) {
+    if (n >= 1e6) return (n / 1e6).toFixed(n % 1e6 ? 1 : 0) + ' M';
+    if (n >= 1e3) return Math.round(n / 1e3) + ' mil';
+    return String(Math.round(n * 10) / 10);
+  }
+  // Barras agrupadas (o de una serie) con eje y, cuadrícula tenue y hover por periodo
+  function graficaBarras(cont, titulo, periodos, series, fmtEje, tipFila) {
+    var W = Math.max(300, cont.clientWidth || 600), H = 230;
+    var izq = 48, der = 8, arr = 10, abj = 26;
+    var max = 0;
+    periodos.forEach(function (p) { series.forEach(function (s) { max = Math.max(max, p[s.key]); }); });
+    var e = escala(max), anchoG = (W - izq - der) / periodos.length;
+    var gap = 2, nb = series.length;
+    var bw = Math.max(3, Math.min(22, (anchoG * 0.72 - gap * (nb - 1)) / nb));
+    var y = function (v) { return arr + (H - arr - abj) * (1 - v / e.max); };
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="' + H + '" role="img" aria-label="' + esc(titulo) + '">';
+    e.pasos.forEach(function (v) {
+      svg += '<line x1="' + izq + '" x2="' + (W - der) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="g-grid' + (v === 0 ? ' g-base' : '') + '"/>' +
+        '<text x="' + (izq - 6) + '" y="' + (y(v) + 4) + '" class="g-eje" text-anchor="end">' + fmtEje(v) + '</text>';
+    });
+    var cada = Math.ceil(periodos.length / Math.floor((W - izq) / 46));
+    periodos.forEach(function (p, i) {
+      var x0 = izq + i * anchoG, xg = x0 + (anchoG - (bw * nb + gap * (nb - 1))) / 2;
+      series.forEach(function (s, k) {
+        var v = p[s.key];
+        if (!v) return;
+        var h = Math.max(1, y(0) - y(v)), x = xg + k * (bw + gap), r = Math.min(4, bw / 2, h);
+        // Barra con esquinas redondeadas solo arriba, pegada a la base
+        svg += '<path fill="' + s.color + '" d="M' + x + ',' + y(0) + 'V' + (y(0) - h + r) + 'Q' + x + ',' + (y(0) - h) + ' ' + (x + r) + ',' + (y(0) - h) +
+          'H' + (x + bw - r) + 'Q' + (x + bw) + ',' + (y(0) - h) + ' ' + (x + bw) + ',' + (y(0) - h + r) + 'V' + y(0) + 'Z"/>';
+      });
+      if (i % cada === 0) svg += '<text x="' + (x0 + anchoG / 2) + '" y="' + (H - 8) + '" class="g-eje" text-anchor="middle">' + esc(p.etiqueta) + '</text>';
+      svg += '<rect class="g-hit" data-i="' + i + '" x="' + x0 + '" y="' + arr + '" width="' + anchoG + '" height="' + (H - arr - abj) + '"/>';
+    });
+    svg += '</svg>';
+    var leyenda = series.length > 1
+      ? '<div class="g-ley">' + series.map(function (s) { return '<span><i style="background:' + s.color + '"></i>' + esc(s.nombre) + '</span>'; }).join('') + '</div>'
+      : '';
+    cont.innerHTML = '<h3>' + esc(titulo) + '</h3>' + leyenda + svg;
+    cont.querySelectorAll('.g-hit').forEach(function (r) {
+      var p = periodos[Number(r.dataset.i)];
+      r.addEventListener('mousemove', function (ev) { r.classList.add('on'); tooltip(tipFila(p), ev); });
+      r.addEventListener('mouseleave', function () { r.classList.remove('on'); tooltip(null); });
+      r.addEventListener('click', function (ev) { tooltip(tipFila(p), ev); });
+    });
+  }
+  function tipEmbudo(p) {
+    return '<b>' + esc(p.etiquetaLarga) + '</b>' + SERIES.map(function (s) {
+      return '<div><i style="background:' + s.color + '"></i>' + s.nombre + '<span>' + num(p[s.key]) + '</span></div>';
+    }).join('') + '<div class="g-tip-pie">Efectividad<span>' + pct(p.cerraron, p.llegaron) + '</span></div>';
+  }
+  var ultimoG = null;
+  function pintarGraficas(d) {
+    ultimoG = d;
+    var t = d.totales, porMes = d.agrupar === 'mes';
+    d.periodos.forEach(function (p) {
+      p.etiquetaLarga = porMes ? MESES[Number(p.id.slice(5, 7)) - 1] + ' ' + p.id.slice(0, 4) : 'Semana del ' + p.etiqueta;
+      p.efect = p.llegaron ? Math.round((p.cerraron / p.llegaron) * 1000) / 10 : 0;
+      p.seguir = p.llegaron ? Math.round((p.siguieron / p.llegaron) * 1000) / 10 : 0;
+    });
+    $('g-rango').textContent = porMes ? 'Año ' + d.anio + ', por mes.' : 'Últimas 12 semanas (lunes a domingo).';
+    $('g-kpis').innerHTML =
+      kpi(num(t.llegaron), 'Llegaron') +
+      kpi(num(t.siguieron) + ' <small>' + pct(t.siguieron, t.llegaron) + '</small>', 'Siguieron') +
+      kpi(num(t.cerraron), 'Cerraron') +
+      kpi(pct(t.cerraron, t.llegaron), 'Efectividad') +
+      kpi(dinero(t.monto), 'Monto cerrado', 'monto');
+    if (yo.admin) {
+      $('g-vendedores').innerHTML = d.porVendedor && d.porVendedor.length
+        ? '<h3>Por vendedor</h3><div class="tabla-scroll"><table><thead><tr><th>Vendedor</th><th>Llegaron</th><th>Siguieron</th><th>Cerraron</th><th>Efectividad</th><th>Monto cerrado</th></tr></thead><tbody>' +
+          d.porVendedor.map(function (v) {
+            return '<tr><td>' + esc(v.nombre) + '</td><td>' + num(v.llegaron) + '</td><td>' + num(v.siguieron) + ' (' + pct(v.siguieron, v.llegaron) + ')</td><td>' + num(v.cerraron) +
+              '</td><td>' + pct(v.cerraron, v.llegaron) + '</td><td>' + dinero(v.monto) + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : '';
+    }
+    graficaBarras($('g-embudo'), 'Clientes que llegaron, siguieron y cerraron', d.periodos, SERIES, corto, tipEmbudo);
+    graficaBarras($('g-efect'), 'Efectividad (% de los que llegaron que cerraron)', d.periodos, [{ key: 'efect', nombre: 'Efectividad', color: '#2370cd' }],
+      function (v) { return corto(v) + '%'; },
+      function (p) { return '<b>' + esc(p.etiquetaLarga) + '</b><div>Efectividad<span>' + pct(p.cerraron, p.llegaron) + '</span></div><div>Siguieron<span>' + pct(p.siguieron, p.llegaron) + '</span></div><div class="g-tip-pie">' + num(p.cerraron) + ' de ' + num(p.llegaron) + '</div>'; });
+    graficaBarras($('g-monto'), 'Monto cerrado', d.periodos, [{ key: 'monto', nombre: 'Monto', color: '#257de0' }],
+      function (v) { return '$' + corto(v); },
+      function (p) { return '<b>' + esc(p.etiquetaLarga) + '</b><div>Monto<span>' + dinero(p.monto) + '</span></div><div>Ventas<span>' + num(p.ventas) + '</span></div>'; });
+    $('g-tabla').innerHTML = '<table><thead><tr><th>' + (porMes ? 'Mes' : 'Semana') + '</th><th>Llegaron</th><th>Siguieron</th><th>Cerraron</th><th>Efectividad</th><th>Ventas</th><th>Monto</th></tr></thead><tbody>' +
+      d.periodos.map(function (p) {
+        return '<tr><td>' + esc(p.etiquetaLarga) + '</td><td>' + num(p.llegaron) + '</td><td>' + num(p.siguieron) + ' (' + pct(p.siguieron, p.llegaron) + ')</td><td>' + num(p.cerraron) +
+          '</td><td>' + pct(p.cerraron, p.llegaron) + '</td><td>' + num(p.ventas) + '</td><td>' + dinero(p.monto) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  function cargarGraficas() {
+    if (!gAnio.options.length) {
+      var actual = Number((hoy || hoyLocal()).slice(0, 4));
+      gAnio.innerHTML = [actual, actual - 1].map(function (a) { return '<option value="' + a + '">' + a + '</option>'; }).join('');
+    }
+    gAnio.hidden = gAgrupar.value !== 'mes';
+    var qs = 'agrupar=' + gAgrupar.value + '&anio=' + gAnio.value + (yo.admin ? '&vendedor=' + encodeURIComponent(gVend.value) : '');
+    api('estadisticas?' + qs).then(pintarGraficas).catch(function (e) { $('g-rango').textContent = e.message; });
+  }
+  [gAgrupar, gAnio, gVend].forEach(function (s) { s.addEventListener('change', cargarGraficas); });
+  var resizeG = null;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeG);
+    resizeG = setTimeout(function () { if (ultimoG && !$('g-embudo').closest('[hidden]')) pintarGraficas(ultimoG); }, 150);
+  });
 
   // ---------- clientes (recontactos y etapas) ----------
   var pEstado = $('p-estado'), pVend = $('p-vendedor'), pVista = $('p-vista');
@@ -691,7 +825,7 @@ function cargarRecontactos() {
     prepararAvisos();
     if (!d.chats) { $('aviso-chats').textContent = 'Falta configurar el almacenamiento de chats (REPORTES_R2). Avísale a Luis.'; $('aviso-chats').hidden = false; }
     var inicial = (location.hash || '').slice(1);
-    if (['panel', 'recontactos', 'reporte'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);
+    if (['panel', 'graficas', 'recontactos', 'reporte'].indexOf(inicial) >= 0 || (inicial === 'vendedores' && d.admin)) mostrar(inicial);
   }).catch(function (e) {
     var a = $('aviso-global');
     a.textContent = e.message;

@@ -24,6 +24,7 @@
     <button role="tab" data-tab="subir" aria-selected="true">Subir chats</button>
     <button role="tab" data-tab="recontactos" aria-selected="false">Clientes</button>
     <button role="tab" data-tab="panel" aria-selected="false">Panel</button>
+    <button role="tab" data-tab="graficas" aria-selected="false">Gráficas</button>
     <button role="tab" data-tab="vendedores" aria-selected="false" class="solo-admin" hidden>Vendedores</button>
   </nav>
 </header>
@@ -107,6 +108,26 @@
       <a id="dl-reportes" href="#">Descargar reportes (CSV)</a>
       <a id="dl-pendientes" href="#">Descargar recontactos (CSV)</a>
     </div>
+  </section>
+
+  <!-- GRÁFICAS -->
+  <section class="panel ancho" data-vista="graficas" hidden>
+    <div class="panel-head">
+      <h2>Efectividad</h2>
+      <div class="filtros">
+        <select id="g-agrupar" aria-label="Agrupar"><option value="semana">Por semana</option><option value="mes">Por mes</option></select>
+        <select id="g-anio" aria-label="Año" hidden></select>
+        <select id="g-vendedor" class="sel-vendedor solo-admin" aria-label="Vendedor" hidden></select>
+      </div>
+    </div>
+    <p class="hint-c" id="g-rango"></p>
+    <div class="kpis" id="g-kpis"></div>
+    <div id="g-vendedores" class="solo-admin" hidden></div>
+    <div class="graf" id="g-embudo"></div>
+    <div class="graf" id="g-efect"></div>
+    <div class="graf" id="g-monto"></div>
+    <details class="g-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="g-tabla"></div></details>
+    <p class="hint-c"><b>Llegaron:</b> clientes cuyo primer mensaje cae en el periodo. <b>Siguieron:</b> de esos, los que continuaron la conversación hasta que se supo qué buscan (etapa Perfilado o más). <b>Cerraron:</b> de esos, los que quedaron en Vendido. <b>Monto cerrado:</b> ventas según la fecha en que se cerraron. Las etapas las pone Claude en la revisión de mediodía.</p>
   </section>
 
   <!-- RECONTACTOS -->
