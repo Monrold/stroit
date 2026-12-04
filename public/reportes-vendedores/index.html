@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Reportes de vendedores</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/app.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reportes">
+</head>
+<body>
+<header class="topbar">
+  <div class="marca"><b>Reportes</b><span id="quien"></span></div>
+  <a class="salir" href="salir">Salir</a>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="reporte" aria-selected="true">Reporte</button>
+    <button role="tab" data-tab="panel" aria-selected="false">Panel</button>
+    <button role="tab" data-tab="recontactos" aria-selected="false">Recontactos</button>
+    <button role="tab" data-tab="vendedores" aria-selected="false" class="solo-admin" hidden>Vendedores</button>
+  </nav>
+</header>
+<div id="aviso-global" class="aviso" hidden></div>
+
+<main class="wrap">
+  <!-- REPORTE SEMANAL -->
+  <section class="panel" data-vista="reporte">
+    <form id="form-reporte" autocomplete="off">
+      <h2>Reporte semanal</h2>
+      <label class="solo-admin" hidden>Vendedor<select name="vendedor" class="sel-vendedor"></select></label>
+      <label>Semana<input name="semana" type="date" required></label>
+      <p class="hint" id="semana-txt"></p>
+      <p class="editando" id="editando" hidden>Ya hay un reporte de esta semana. Lo que guardes lo actualiza.</p>
+      <div class="grid2">
+        <label>Conversaciones atendidas<input name="conversaciones" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+        <label>Cotizaciones enviadas<input name="cotizaciones" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+        <label>Ventas cerradas<input name="ventas" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+        <label>Monto vendido (MXN)<input name="monto" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00"></label>
+      </div>
+      <label>Notas de la semana<textarea name="notas" rows="3" placeholder="Qué funcionó, objeciones, proyectos grandes…"></textarea></label>
+
+      <h3>Clientes para recontactar</h3>
+      <p class="hint-c">Quién quedó pendiente y cuándo volver a escribirle.</p>
+      <div id="lista-pend" class="pend-form"></div>
+      <button type="button" class="btn-sec" id="add-pend">+ Agregar cliente</button>
+
+      <div class="actions">
+        <button type="submit" class="primary">Guardar reporte</button>
+        <button type="button" class="ghost" id="limpiar">Nuevo</button>
+      </div>
+      <p class="status" id="status-reporte" role="status"></p>
+    </form>
+  </section>
+
+  <!-- PANEL -->
+  <section class="panel ancho" data-vista="panel" hidden>
+    <div class="panel-head">
+      <h2>Panel</h2>
+      <div class="filtros">
+        <select id="f-anio" aria-label="Año"></select>
+        <select id="f-mes" aria-label="Mes"></select>
+        <select id="f-vendedor" class="sel-vendedor solo-admin" aria-label="Vendedor" hidden></select>
+      </div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div id="por-vendedor" class="solo-admin" hidden></div>
+    <h3>Semanas</h3>
+    <ul class="lista" id="lista-reportes"></ul>
+    <div class="descargas solo-admin" hidden>
+      <a id="dl-reportes" href="#">Descargar reportes (CSV)</a>
+      <a id="dl-pendientes" href="#">Descargar recontactos (CSV)</a>
+    </div>
+  </section>
+
+  <!-- RECONTACTOS -->
+  <section class="panel ancho" data-vista="recontactos" hidden>
+    <div id="avisos" class="solo-admin" hidden></div>
+    <div class="panel-head">
+      <h2>Recontactos</h2>
+      <div class="filtros">
+        <select id="p-estado" aria-label="Estado">
+          <option value="pendiente">Pendientes</option>
+          <option value="hecho">Hechos</option>
+          <option value="todos">Todos</option>
+        </select>
+        <select id="p-vendedor" class="sel-vendedor solo-admin" aria-label="Vendedor" hidden></select>
+      </div>
+    </div>
+    <div id="lista-recontactos"></div>
+  </section>
+
+  <!-- VENDEDORES (admin) -->
+  <section class="panel" data-vista="vendedores" hidden>
+    <h2>Vendedores</h2>
+    <p class="hint-c">Cada vendedor entra con su usuario y la contraseña que le pongas aquí. Solo ve sus reportes y recontactos. El teléfono se usa para avisarle de sus pendientes por WhatsApp.</p>
+    <ul class="lista" id="lista-vendedores"></ul>
+    <form id="form-vendedor" autocomplete="off">
+      <h3 id="fv-titulo">Agregar vendedor</h3>
+      <input type="hidden" name="id">
+      <div class="grid2">
+        <label>Nombre<input name="nombre" required></label>
+        <label>WhatsApp (10 dígitos)<input name="telefono" inputmode="tel" placeholder="7711234567"></label>
+      </div>
+      <label>Contraseña nueva<input name="password" type="text" autocomplete="new-password" placeholder="Déjala vacía para no cambiarla"></label>
+      <label class="check"><input type="checkbox" name="activo" checked> Activo (puede entrar)</label>
+      <div class="actions">
+        <button type="submit" class="primary">Guardar</button>
+        <button type="button" class="ghost" id="fv-cancelar">Cancelar</button>
+      </div>
+      <p class="status" id="status-vendedor" role="status"></p>
+    </form>
+  </section>
+</main>
+
+<template id="tpl-pend">
+  <div class="pend-row">
+    <input type="hidden" name="id">
+    <input name="cliente" placeholder="Cliente" aria-label="Cliente">
+    <input name="telefono" inputmode="tel" placeholder="Teléfono" aria-label="Teléfono">
+    <input name="fecha" type="date" aria-label="Fecha de recontacto">
+    <input name="nota" placeholder="Nota (qué le interesa)" aria-label="Nota" class="nota">
+    <button type="button" class="quitar" aria-label="Quitar">×</button>
+  </div>
+</template>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
