@@ -265,7 +265,8 @@ async function listarPendientes(db, usuario, q) {
   if (vendedor) { args.push(vendedor); where.push(`p.vendedor = ?${args.length}`); }
   const { results } = await db
     .prepare(
-      `SELECT p.*, u.nombre AS vendedor_nombre
+      `SELECT p.*, u.nombre AS vendedor_nombre,
+              COALESCE((SELECT MIN(a.fecha) FROM actividad a WHERE a.pendiente = p.id), substr(datetime(p.creado, '-6 hours'), 1, 10)) AS llegada
        FROM pendientes p LEFT JOIN usuarios u ON u.id = p.vendedor
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
        ORDER BY ${estado === 'hecho' ? 'p.actualizado DESC' : 'p.fecha, p.id'} LIMIT 1000`
