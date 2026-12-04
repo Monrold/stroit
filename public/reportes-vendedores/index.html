@@ -7,10 +7,10 @@
 <title>Reportes de vendedores</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/app.css">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0b0c0e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Reportes">
 <link rel="manifest" href="manifest.webmanifest">
@@ -18,9 +18,11 @@
 </head>
 <body>
 <header class="topbar">
-  <div class="marca"><b>Reportes</b><span id="quien"></span></div>
+  <div class="marca"><i class="marca-ico" aria-hidden="true"></i><b>Reportes</b><span id="quien"></span></div>
+  <span class="seccion-actual" id="seccion-actual">Subir chats</span>
+  <button type="button" class="burger" id="burger" aria-label="Abrir menú" aria-expanded="false" aria-controls="menu-tabs"><span></span><span></span><span></span></button>
   <a class="salir" href="salir">Salir</a>
-  <nav class="tabs" role="tablist">
+  <nav class="tabs" role="tablist" id="menu-tabs">
     <button role="tab" data-tab="subir" aria-selected="true">Subir chats</button>
     <button role="tab" data-tab="recontactos" aria-selected="false">Recontactos</button>
     <button role="tab" data-tab="clientes" aria-selected="false">Clientes</button>
