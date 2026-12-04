@@ -535,7 +535,9 @@ async function subirChat(db, env, usuario, b) {
     renombrado = !!p;
   }
   if (!p && tel.replace(/\D/g, '').length >= 8) {
-    p = await db.prepare("SELECT * FROM pendientes WHERE vendedor = ?1 AND telefono = ?2 ORDER BY id LIMIT 1").bind(vendedor, tel).first();
+    // Últimos 10 dígitos: en México el mismo número puede venir como +52 1 449… o +52 449…
+    p = await db.prepare("SELECT * FROM pendientes WHERE vendedor = ?1 AND length(telefono) >= 10 AND substr(replace(telefono, '+', ''), -10) = ?2 ORDER BY id LIMIT 1")
+      .bind(vendedor, tel.replace(/\D/g, '').slice(-10)).first();
     renombrado = !!p;
   }
   if (p && renombrado) {
