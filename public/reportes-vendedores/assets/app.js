@@ -33,6 +33,16 @@
     d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
     return iso(d);
   }
+  // La revisión de Claude corre de lunes a sábado a mediodía (hora de México)
+  function proximaRevision() {
+    var p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', weekday: 'short', hour: 'numeric', minute: 'numeric', hour12: false }).formatToParts(new Date());
+    var v = {}; p.forEach(function (x) { v[x.type] = x.value; });
+    var dia = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(v.weekday);
+    var min = (+v.hour % 24) * 60 + (+v.minute);
+    if (dia !== 0 && min < 11 * 60 + 45) return 'hoy a mediodía';
+    if (dia === 6 || dia === 0) return 'el lunes a mediodía';
+    return 'mañana a mediodía';
+  }
   function sumarDias(s, n) { var d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return iso(d); }
   function corta(s) {
     var p = s.split('-');
@@ -458,12 +468,12 @@
     var e = etapa(p.etapa);
     li.innerHTML =
       '<div class="cli-fila"><div class="l-main"><div class="l-top">' + esc(p.cliente) +
-      '<span class="r-fecha">' + esc(p.estado === 'hecho' ? 'Hecho' : corta(p.fecha)) + '</span>' +
+      (p.estado !== 'hecho' && !p.analizado && p.por_analizar ? '' : '<span class="r-fecha">' + esc(p.estado === 'hecho' ? 'Hecho' : corta(p.fecha)) + '</span>') +
       '<span class="etq etq-' + esc(p.etapa) + '">' + esc(e.nombre) + '</span></div>' +
       '<div class="l-sub">' + [yo.admin ? (p.vendedor_nombre || p.vendedor) : '', p.interes, p.telefono,
         p.ultimo_mensaje ? 'último mensaje ' + horaCorta(p.ultimo_mensaje) : ''].filter(Boolean).map(esc).join(' · ') + '</div>' +
       (p.resumen ? '<div class="l-sub">' + esc(p.resumen) + '</div>' : (p.nota ? '<div class="l-sub">' + esc(p.nota) + '</div>' : '')) +
-      (p.por_analizar ? '<div class="l-sub espera">Claude lo revisa hoy a mediodía</div>' : '') +
+      (p.por_analizar ? '<div class="l-sub espera">Claude lo revisa ' + proximaRevision() + (p.analizado ? '' : ' y le pone fecha de recontacto') + '</div>' : '') +
       '</div>' +
       '<div class="l-acc">' +
       (tel ? '<a class="mini wa" target="_blank" rel="noopener" href="https://wa.me/' + tel + '">WhatsApp</a>' : '') +
@@ -609,8 +619,10 @@ function cargarRecontactos() {
       } else if (pEstado.value === 'hecho') {
         grupos = [grupo('Cerrados y hechos', '', lista)];
       } else {
-        var pend = lista.filter(function (p) { return p.estado === 'pendiente'; });
+        var porRevisar = function (p) { return !p.analizado && p.por_analizar; };
+        var pend = lista.filter(function (p) { return p.estado === 'pendiente' && !porRevisar(p); });
         grupos = [
+          grupo('Por revisar', 'revisar', lista.filter(function (p) { return p.estado === 'pendiente' && porRevisar(p); })),
           grupo('Atrasados', 'atrasados', pend.filter(function (p) { return p.fecha < h; })),
           grupo('Hoy', '', pend.filter(function (p) { return p.fecha === h; })),
           grupo('Próximos', '', pend.filter(function (p) { return p.fecha > h; })),
@@ -703,7 +715,7 @@ function cargarRecontactos() {
           var p = d.cliente;
           sub.innerHTML = '<span class="ok">' + (d.creado ? 'Cliente nuevo' : (d.renombrado ? 'Ya existía con otro nombre · ' : '') + (d.nuevos ? d.nuevos + ' mensajes nuevos' : 'Sin mensajes nuevos')) + '</span>' +
             ' · <span class="etq etq-' + esc(p.etapa) + '">' + esc(etapa(p.etapa).nombre) + '</span>' +
-            (p.estado === 'pendiente' ? ' · recontactar ' + esc(corta(p.fecha)) : '') +
+            (p.estado !== 'pendiente' ? '' : !p.analizado && p.por_analizar ? ' · Claude le pone fecha de recontacto' : ' · recontactar ' + esc(corta(p.fecha))) +
             (p.resumen ? '<br>' + esc(p.resumen) : '');
         }).catch(function (er) {
           sub.innerHTML = '<span class="err">' + esc(er.message) + '</span>';

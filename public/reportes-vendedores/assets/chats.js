@@ -109,6 +109,26 @@
   // ---------- texto del chat → mensajes ----------
   var LINEA = /^\[?(\d{1,4})[\/.\-](\d{1,2})[\/.\-](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:([aApP])\.?\s*[mM]\.?)?\]?\s*(?:-\s*)?(.*)$/;
 
+  // Si ningún día pasa de 12 (12/3/26), no se sabe si es día/mes o mes/día:
+  // se elige el orden con menos fechas en el futuro, que vaya en orden y cuyo último mensaje quede más cerca de hoy
+  function adivinarMDY(crudos) {
+    var hoy = Date.now() + 2 * 864e5;
+    function puntos(mdy) {
+      var futuro = 0, atras = 0, ant = 0, ult = 0;
+      crudos.forEach(function (c) {
+        if (c.a.length === 4) return;
+        var anio = +c.c; if (anio < 100) anio += 2000;
+        var mes = mdy ? +c.a : +c.b, dia = mdy ? +c.b : +c.a;
+        var t = Date.UTC(anio, mes - 1, dia);
+        if (t > hoy) futuro++;
+        if (t < ant) atras++;
+        ant = t; ult = Math.max(ult, t);
+      });
+      return futuro * 1e6 + atras * 1e3 + Math.abs(hoy - ult) / 864e5 / 1e3;
+    }
+    return puntos(true) < puntos(false);
+  }
+
   function parsear(texto) {
     var lineas = String(texto || '').replace(/\r/g, '').split('\n');
     var crudos = [];
@@ -134,7 +154,7 @@
         actual.texto += '\n' + l;
       }
     });
-    var ordenMDY = mdy > 0 && dmy === 0;
+    var ordenMDY = mdy > 0 && dmy === 0 ? true : dmy > 0 ? false : adivinarMDY(crudos);
     var mensajes = [];
     var remitentes = {};
     crudos.forEach(function (c) {
