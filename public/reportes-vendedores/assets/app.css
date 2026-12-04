@@ -480,3 +480,110 @@ th,td{border-bottom-color:#eceef1}
   .pag-cab h2{font-size:26px}
 }
 .g-card h3{color:inherit;font-size:17px;font-weight:600;letter-spacing:0;text-transform:none}
+
+/* ================= Todo en negro y gris (sin blanco) ================= */
+:root{--bg:#0b0c0e;--pan:#15171b;--c1:#1d2025;--c2:#262930;--line:#2e323a;--ink:#eef0f3;--muted:#9aa1ab;--suave:#1d2025;--claro:#dfe3e8;color-scheme:dark}
+body{background:var(--bg);color:var(--ink)}
+.topbar{background:var(--pan);border:1px solid var(--line)}
+.topbar::before{background:var(--bg)}
+.tabs{background:var(--c2)}
+.tabs button{color:#c9ced5}
+.tabs button:hover{background:#30343c}
+.salir{border-color:var(--line)}
+.panel{background:var(--pan);box-shadow:none;border:1px solid #1f2227}
+.panel h3{color:#c9ced5}
+.panel h2,.pag-cab h2,.f-cab h2{color:var(--ink)}
+.hint,.hint-c,.status,.l-sub,.lista .l-sub,.c-total,.c-ult,.c-cols,.c-nombre small,th,.kpi span,.f-datos dt,.f-campo,.msg small{color:var(--muted)}
+form label{color:#c9ced5}
+a{color:#dfe3e8}
+.volver{color:var(--ink);background:var(--c1)}
+.volver:hover{background:var(--c2)}
+/* controles */
+form input,form textarea,form select,.filtros select,.c-filtros input,.c-filtros select,.c-nav input,.det-editar input,.sug-ind,.cli-paso .motivo,.sel-etapa,.r-fecha-in,.pend-row input{background:var(--c1);color:var(--ink);border-color:var(--line)}
+form input:focus,form textarea:focus,form select:focus,.c-filtros input:focus,.c-filtros select:focus{background:var(--c2);outline-color:var(--claro)}
+input::placeholder,textarea::placeholder{color:#6f7680}
+.mini{background:var(--c2);border-color:var(--line);color:var(--ink)}
+.mini:hover{border-color:#5d636c}
+.mini.neg{background:var(--claro);border-color:var(--claro);color:#111}
+.mini.neg:hover{background:#fff0;background:#c9ced5}
+.mini.wa{background:#12301f;border-color:#1e5a37;color:#7fe0a5}
+.mini.peligro{color:#ff8a8a;background:transparent;border-color:transparent}
+.actions{border-top-color:var(--line)}
+.actions button,.btn-sec{background:var(--c2);border-color:var(--line);color:var(--ink)}
+.actions button.primary{background:var(--claro);border-color:var(--claro);color:#111}
+.actions button.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn-sub{background:var(--claro);color:#111}
+.btn-sub:hover{background:#c9ced5}
+.btn-sub.sec{background:var(--c2);color:var(--ink);border-color:var(--line)}
+/* cajas */
+.avisos-push,.demo-box,.avisos-box,.editando,.nuevo-pend,.pend-row{background:var(--c1);border-color:var(--line);color:var(--ink)}
+.avisos-push span,.demo-box > div > span{color:var(--muted)}
+.aviso{background:#2a2418;border-color:#4a3d20;color:#e9d9b0}
+.falta{background:#2b1518;color:#ffb3b3}
+.demo-barra{background:var(--c2);color:var(--ink);border:1px solid var(--line)}
+.demo-barra .mini{background:var(--c1)}
+/* tablas y listas */
+.lista{border-color:var(--line)}
+.lista li{border-bottom-color:var(--line)}
+th,td{border-bottom-color:var(--line)}
+.lista.tabla li.cli{background:var(--pan)}
+.lista.tabla li.cli:nth-child(even){background:var(--c1)}
+.lista.tabla li.cli:hover{background:var(--c2);border-color:var(--line)}
+.lista.tabla li.cli.sel{background:var(--claro);color:#111;border-color:var(--claro);box-shadow:none}
+.lista.tabla li.cli.sel .c-nombre small,.lista.tabla li.cli.sel .c-ult{color:#4a5059}
+.lista.tabla li.cli.sel .c-ir{color:#111}
+.lista.tabla li.cli.sel .r-fecha{background:#111;color:#fff}
+.r-fecha{background:var(--c2);color:var(--ink)}
+.atrasados .r-fecha,.r-fecha.atras{background:#3a1519;color:#ff9a9a}
+.grupo.atrasados h3{color:#ff8a8a}
+.grupo.atrasados h3::before{background:#ff6b6b}
+.grupo.hoy h3::before{box-shadow:0 0 0 3px #2f3a1a}
+.c-ir{color:#5d636c}
+/* etapas en tono oscuro */
+.etq{background:#2a2d34;color:#d5d9df}
+.etq-nuevo{background:#2a2d34;color:#c9ced5}
+.etq-perfilado{background:#18263f;color:#8fb4ff}
+.etq-cotizado{background:#33280f;color:#f2c76a}
+.etq-negociacion{background:#2a1c3b;color:#c9a3f5}
+.etq-vendido{background:#13301f;color:#7fe0a5}
+.etq-perdido{background:#3a1519;color:#ff9a9a}
+/* encabezados */
+.pag-cab.recon{background:var(--c1);border:1px solid var(--line)}
+.pag-cab.recon .filtros select{background:var(--c2)}
+.pag-cab.clis{background:var(--claro);color:#111}
+.pag-cab.clis h2{color:#111}
+.pag-cab.clis p{color:#4a5059}
+/* ficha */
+.f-datos div{background:var(--c1);border:1px solid var(--line)}
+.f-resumen,.f-acc{background:var(--c1)}
+.cli-paso{background:var(--c1);border-color:var(--line)}
+.sug{background:#1a2a12;border-color:#2f4a1e;color:#e3f5cf}
+.chat{background:var(--c1);border-color:var(--line)}
+.msg{background:var(--c2);color:var(--ink)}
+.msg.yo{background:#253a1a;color:#e3f5cf}
+.espera{color:#c9ced5}
+/* panel */
+.kpi{background:var(--c1);border:1px solid var(--line)}
+.kpi.monto{border-color:var(--lima)}
+.emb-barra{background:var(--c2)}
+/* gráficas */
+.g-oscura{background:var(--c1);border:1px solid var(--line);box-shadow:none}
+.g-piedra,.g-calida{background:var(--claro)}
+.g-ejes button.on{color:#111}
+/* conversación completa */
+.conv{background:var(--pan);color:var(--ink)}
+.conv-head{border-bottom-color:var(--line)}
+.conv-resumen{background:var(--c1)}
+.conv-dia{background:var(--c2);color:var(--muted)}
+/* recorrido */
+.tour{background:var(--c2);border:1px solid #3a3f46}
+.tour-foco{outline-color:var(--lima)}
+/* menú del celular */
+@media (max-width:760px){
+  .tabs{background:transparent}
+  .tabs button{background:var(--c2)}
+}
+.g-card h3{color:inherit}
+.g-calida .g-globo rect{fill:#16181c;stroke:#16181c}
+.g-calida .g-globo text{fill:#eef0f3}
+.tabs button[aria-selected="true"],.tabs button[aria-selected="true"]:hover{background:var(--lima);color:#111}
