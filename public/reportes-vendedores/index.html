@@ -48,13 +48,7 @@
       <div><b>Avisos de recontacto</b><span id="push-txt">Recibe cada mañana tus clientes por recontactar.</span></div>
       <button type="button" class="mini neg" id="push-btn">Activar</button>
     </div>
-    <h2>Subir chats del día</h2>
-    <ol class="pasos">
-      <li>En WhatsApp, abre el chat de cada cliente que tuvo movimiento hoy (nuevos y los que te respondieron).</li>
-      <li>Toca el nombre del cliente → <b>Exportar chat</b> → <b>Sin archivos</b>, y guárdalo en tu carpeta del día (por ejemplo, <i>Chats 2026-12-04</i>).</li>
-      <li>Aquí elige todos los archivos de esa carpeta (o la carpeta completa en la compu) y listo.</li>
-    </ol>
-    <p class="hint-c">No importa si el chat ya lo habías subido: se junta con lo anterior y solo se toma lo nuevo. Claude lee los chats nuevos tres veces al día (11:47 am, 4:47 pm y 8:47 pm, de lunes a sábado) y pone la etapa, el resumen y la fecha de recontacto. Si quieres ayuda para responder, abre el cliente y pide un mensaje sugerido.</p>
+    <h2>Subir archivos</h2>
     <form id="form-subir" autocomplete="off">
       <label class="solo-admin" hidden>Vendedor<select name="vendedor" class="sel-vendedor"></select></label>
       <div class="subir-btns">
@@ -65,6 +59,15 @@
     <p class="aviso" id="aviso-chats" hidden></p>
     <ul class="lista subidas" id="lista-subidas" hidden></ul>
     <p class="status" id="status-subir" role="status"></p>
+    <details class="instr">
+      <summary>Ver instrucciones</summary>
+      <ol class="pasos">
+        <li>En WhatsApp, abre el chat de cada cliente que tuvo movimiento hoy (nuevos y los que te respondieron).</li>
+        <li>Toca el nombre del cliente → <b>Exportar chat</b> → <b>Sin archivos</b>, y guárdalo en tu carpeta del día (por ejemplo, <i>Chats 2026-12-04</i>).</li>
+        <li>Aquí elige todos los archivos de esa carpeta (o la carpeta completa en la compu) y listo.</li>
+      </ol>
+      <p class="hint-c">No importa si el chat ya lo habías subido: se junta con lo anterior y solo se toma lo nuevo. Claude lee los chats nuevos tres veces al día (11:47 am, 4:47 pm y 8:47 pm, de lunes a sábado) y pone la etapa, el resumen y la fecha de recontacto. Si quieres ayuda para responder, abre el cliente y pide un mensaje sugerido.</p>
+    </details>
   </section>
 
   <!-- REPORTE DEL DÍA (se llena solo con los chats; aquí se corrige a mano) -->
