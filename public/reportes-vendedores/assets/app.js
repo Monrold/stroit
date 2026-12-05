@@ -1080,7 +1080,7 @@ function cargarRecontactos() {
   var TOUR_ADMIN = [
     { tab: 'subir', ilus: 'exportar', t: 'Así trabaja cada vendedor: entra desde su celular con su usuario y solo ve lo suyo. Al final del día, en WhatsApp abre cada chat que tuvo movimiento y lo exporta: toca el nombre del cliente (en Android, ⋮ → Más), luego Exportar chat y Sin archivos.' },
     { tab: 'subir', ilus: 'carpeta', t: 'Cada chat se descarga como un archivo (.zip o .txt). Los guarda todos en una carpeta del día, por ejemplo "Chats 2026-12-04", en el celular o en Drive. No hay que abrirlos.' },
-    { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Elegir archivos, selecciona todos los de la carpeta y se suben juntos. Si un chat ya se había subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ve la lista de lo que subió.' },
+    { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Subir archivos y selecciona todos los de la carpeta, o Subir carpeta para mandarla completa, y se suben juntos. Si un chat ya se había subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ve la lista de lo que subió.' },
     { tab: 'subir', ilus: 'instalar', t: 'Primero, cada vendedor pone la app en su celular como si fuera una app más. En iPhone (Safari): botón Compartir → Agregar a inicio. En Android (Chrome): menú ⋮ → Instalar app o Agregar a la pantalla principal. Queda un ícono de Reportes junto a WhatsApp.' },
     { tab: 'subir', foco: '#avisos-push', ilus: 'aviso', t: 'Luego activa los avisos una sola vez con el botón Activar. Cada mañana a las 9 le llega una notificación como esta, con los clientes que le toca contactar. Tú, como admin, recibes el resumen de todos: "Raquel (2): Ana López, Juan Pérez".' },
     { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Recontactos está a quién escribirle: Atrasados (en rojo), Hoy, Próximos y Por revisar. Claude lee los chats 3 veces al día y pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
@@ -1098,7 +1098,7 @@ function cargarRecontactos() {
   var TOUR_VENDEDOR = [
     { tab: 'subir', ilus: 'exportar', t: 'Bienvenido. Al final del día, en WhatsApp abre cada chat que tuvo movimiento (clientes nuevos y los que te respondieron) y expórtalo: toca el nombre del cliente (en Android, ⋮ → Más), luego Exportar chat y Sin archivos.' },
     { tab: 'subir', ilus: 'carpeta', t: 'Cada chat se descarga como un archivo (.zip o .txt). Guárdalos todos en una carpeta del día, por ejemplo "Chats 2026-12-04", en tu celular o en Drive. No hace falta abrirlos.' },
-    { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Elegir archivos, selecciona todos los de la carpeta y se suben juntos. Si un chat ya lo habías subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ves la lista de lo que subiste.' },
+    { tab: 'subir', foco: '#form-subir', ilus: 'subir', t: 'Aquí toca Subir archivos y selecciona todos los de la carpeta, o Subir carpeta para mandarla completa, y se suben juntos. Si un chat ya lo habías subido, se junta con lo anterior y solo se toma lo nuevo. Al terminar ves la lista de lo que subiste.' },
     { tab: 'subir', ilus: 'instalar', t: 'Pon la app en tu celular para tenerla a la mano, como cualquier otra app. En iPhone (Safari): botón Compartir → Agregar a inicio. En Android (Chrome): menú ⋮ → Instalar app o Agregar a la pantalla principal. Te queda el ícono de Reportes junto a WhatsApp.' },
     { tab: 'subir', foco: '#avisos-push', ilus: 'aviso', t: 'Abre la app desde ese ícono y activa los avisos una sola vez con el botón Activar. Cada mañana a las 9 te llega una notificación como esta, con los clientes que te toca contactar ese día. Al tocarla se abre tu lista de Recontactos.' },
     { tab: 'recontactos', foco: '#lista-recontactos', t: 'En Recontactos está a quién escribirle: Atrasados (en rojo, ¡esos primero!), Hoy, Próximos y Por revisar. Claude lee tus chats 3 veces al día y le pone a cada cliente su etapa, un resumen y la fecha para volver a escribirle.' },
@@ -1133,7 +1133,7 @@ function cargarRecontactos() {
       '<div class="il-arch">🗎 Chat de WhatsApp con Ana López.zip</div>' +
       '<div class="il-arch">🗎 Chat de WhatsApp con Jorge Ramírez.zip</div></div>',
     subir:
-      '<div class="il-subir"><span class="il-btn">Elegir archivos</span><span class="il-fl">→</span>' +
+      '<div class="il-subir"><span class="il-btn">Subir archivos</span><span class="il-fl">→</span>' +
       '<div class="il-ok"><div>✓ Mariana Torres · 3 mensajes nuevos</div><div>✓ Ana López · cliente nuevo</div><div>✓ Jorge Ramírez · 5 mensajes nuevos</div></div></div>'
   };
   var TOUR = TOUR_ADMIN;
