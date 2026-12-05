@@ -602,3 +602,12 @@ th,td{border-bottom-color:var(--line)}
 img.il-rep{padding:0;object-fit:cover;background:#000!important}
 .il-app img.il-rep{width:30px;height:30px;border-radius:8px}
 .g-piedra h3,.g-calida h3{color:#16181c}
+/* Subir: solo botones; instrucciones escondidas */
+.subir-btns{margin:4px 0 8px}
+.instr{margin-top:6px;font-size:13px;color:var(--muted)}
+.instr summary{cursor:pointer;display:inline-block;padding:6px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:13px;list-style:none}
+.instr summary::-webkit-details-marker{display:none}
+.instr[open] summary{margin-bottom:12px}
+.instr .pasos{color:var(--ink)}
+/* Saludo al vendedor en Subir */
+.saludo{margin:0 0 2px;font-family:'Outfit',sans-serif;font-size:17px;font-weight:500;color:var(--lima)}
