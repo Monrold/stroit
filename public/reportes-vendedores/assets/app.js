@@ -1237,6 +1237,7 @@ function cargarRecontactos() {
     yo = d;
     hoy = d.hoy;
     $('quien').textContent = d.admin ? 'Administrador' : d.nombre;
+    if (!d.admin && d.nombre) { $('saludo').textContent = 'Hola, ' + String(d.nombre).replace(/\s*\(demo\)\s*$/i, '').split(' ')[0] + ' 👋'; $('saludo').hidden = false; }
     if (d.admin) {
       document.querySelectorAll('.solo-admin').forEach(function (el) { el.hidden = false; });
       actualizarSelects(d.vendedores || []);

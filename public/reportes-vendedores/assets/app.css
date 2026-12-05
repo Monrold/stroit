@@ -609,3 +609,5 @@ img.il-rep{padding:0;object-fit:cover;background:#000!important}
 .instr summary::-webkit-details-marker{display:none}
 .instr[open] summary{margin-bottom:12px}
 .instr .pasos{color:var(--ink)}
+/* Saludo al vendedor en Subir */
+.saludo{margin:0 0 2px;font-family:'Outfit',sans-serif;font-size:17px;font-weight:500;color:var(--lima)}
