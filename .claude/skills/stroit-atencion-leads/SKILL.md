@@ -169,7 +169,7 @@ Nunca mandes las cuentas antes de preguntar la forma de pago. Guion completo en 
 - Saluda por su nombre si lo conoces. No uses negritas con `**`: en WhatsApp se usan `*asteriscos simples*`.
 - **Nunca** cierres con "quedo al pendiente" sin un siguiente paso. Cada mensaje termina con una pregunta concreta o una acción.
 - No prometas lo que no hacemos: **no instalamos, no cortamos a medida y no hacemos bases ni muebles**. Sí recomendamos instalador.
-- Si el cliente dice que está caro: reconoce el comentario, explica la inversión (25 años de garantía y mantenimiento cero) y **ofrece de inmediato** opciones más económicas **del mismo color** que eligió (las más baratas de ese estilo en `references/modelos.md` › Guía rápida por estilo). Si no ha dicho color, dale el rango más bajo (Dekton Flash Sale desde $15,723; Silestone desde $14,220; Sensa desde $9,310) y pregúntale el tono.
+- Si el cliente dice que está caro: reconoce el comentario, explica la inversión (25 años de garantía y mantenimiento cero) y **ofrece de inmediato** opciones más económicas **del mismo color** que eligió (las más baratas de ese estilo en `references/modelos.md` › Guía rápida por estilo). Si no ha dicho color, dale el rango más bajo (Dekton Flash Sale desde $15,723; Silestone desde $14,220; Sensa desde $9,457) y pregúntale el tono.
 - Si el cliente agradece y se despide sin comprar ("en cuanto pueda me comunico"), deja la puerta abierta con algo útil (una muestra gratis o la vigencia de la promo) y programa el seguimiento.
 
 ## Seguimiento y recontacto

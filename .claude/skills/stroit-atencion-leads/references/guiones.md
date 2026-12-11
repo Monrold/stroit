@@ -43,7 +43,7 @@ Si el primer mensaje ya trae una pregunta (precio, medida o envío), **contésta
 > Nosotros no instalamos, pero te recomendamos instalador. La promo está vigente hasta el [fecha], ¿te aparto la placa?
 
 ## 2. Pide precio sin dar contexto
-> ¡Claro! Se vende por placa completa (≈3.20 x 1.45 m, cubre ≈4.6 m²). En bodega tenemos Silestone desde *$14,220*, Dekton desde *$15,723* y Sensa (piedra natural) desde *$9,310* por placa, según el modelo.
+> ¡Claro! Se vende por placa completa (≈3.20 x 1.45 m, cubre ≈4.6 m²). En bodega tenemos Silestone desde *$14,220*, Dekton desde *$15,723* y Sensa (piedra natural) desde *$9,457* por placa, según el modelo.
 > ¿Para qué área es y tienes algún tono o color en mente? Con eso te mando los modelos que encajan con su precio.
 
 Sin color no se listan modelos (ver SKILL.md › Enviar modelos adecuados).
@@ -100,7 +100,7 @@ Según lo que conteste:
 > • [Segundo más barato de ese color] – $[precio]
 > ¿Alguno te late? Te puedo mandar una muestra sin costo.
 
-Toma las opciones de `modelos.md` › Guía rápida por estilo, **del mismo color** que el cliente eligió. Si aún no dijo color, dale el rango más bajo (Dekton Flash Sale desde $15,723, Silestone desde $14,220, Sensa desde $9,310) y pregúntale el tono.
+Toma las opciones de `modelos.md` › Guía rápida por estilo, **del mismo color** que el cliente eligió. Si aún no dijo color, dale el rango más bajo (Dekton Flash Sale desde $15,723, Silestone desde $14,220, Sensa desde $9,457) y pregúntale el tono.
 
 ## 7. Objeción: "¿tienen en León?" / "quiero verlo"
 > Estamos construyendo el showroom en León 🙌. Mientras, te atendemos desde Querétaro con envío sin costo a León y *muestras físicas gratis* para que veas el material en tu espacio.
