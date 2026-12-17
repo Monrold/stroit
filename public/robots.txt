@@ -2,4 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /cesantoni-formatos/
 Disallow: /reportes-vendedores/
+Disallow: /ruleta-regalos/
+Disallow: /ruleta-castigos/
 Sitemap: https://stroitsurfaces.com/sitemap.xml
