@@ -4,4 +4,5 @@ Disallow: /cesantoni-formatos/
 Disallow: /reportes-vendedores/
 Disallow: /ruleta-regalos/
 Disallow: /ruleta-castigos/
+Disallow: /ruleta/
 Sitemap: https://stroitsurfaces.com/sitemap.xml

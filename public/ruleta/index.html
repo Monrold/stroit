@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruleta de premios y castigos</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#141414;--bg2:#050505;--ink:#f2f2f2;--gold:#d9d9d9;--muted:#a3a3a3}
+*{box-sizing:border-box;min-width:0}
+html{background:#050505}body{min-height:100vh}
+body{margin:0;background:radial-gradient(circle at 50% 30%,#2a2a2a,var(--bg) 55%,var(--bg2));color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center}
+main{width:100%;max-width:560px;padding:20px 16px 32px;display:flex;flex-direction:column;align-items:center;gap:18px}
+h1{font-size:clamp(30px,8vw,44px);line-height:1.05;margin:4px 0 0;font-weight:800;text-align:center}
+.sub{margin:0;color:var(--muted);text-align:center}
+.wheel{position:relative;width:min(92vw,460px);aspect-ratio:1}
+canvas{width:100%;height:100%;display:block;border-radius:50%;box-shadow:0 0 0 8px var(--gold),0 0 0 12px #000,0 18px 50px rgba(0,0,0,.45)}
+.pointer{position:absolute;left:50%;top:-18px;transform:translateX(-50%);width:0;height:0;border-left:20px solid transparent;border-right:20px solid transparent;border-top:42px solid var(--gold);filter:drop-shadow(0 3px 3px rgba(0,0,0,.45));z-index:2}
+.hub{position:absolute;inset:0;margin:auto;width:26%;height:26%;border-radius:50%;background:#0a0a0a;border:5px solid var(--gold);display:grid;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.6)}
+.hub svg{width:56%;height:auto}
+button{font:inherit;cursor:pointer;border:0;border-radius:999px;min-height:48px;padding:0 28px}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#spin{background:var(--gold);color:#0a0a0a;font-size:20px;font-weight:800;min-width:200px;box-shadow:0 6px 0 #7a7a7a}
+#spin:active{transform:translateY(3px);box-shadow:0 3px 0 #7a7a7a}
+#spin:disabled{opacity:.55;cursor:default}
+.ghost{background:transparent;color:var(--muted);border:1px solid rgba(246,241,227,.3);font-size:15px;min-height:44px}
+section{width:100%;background:rgba(0,0,0,.2);border-radius:16px;padding:14px 16px}
+section h2{font-size:15px;margin:0 0 10px;color:var(--muted);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px;min-height:40px}
+.chip{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--gold);color:#0a0a0a}
+.chip.c{background:#4a4a4a;color:#f2f2f2}
+.tag{font-size:13px;font-weight:700;text-transform:none;color:var(--muted)}
+.edit h3{font-size:14px;margin:8px 0 0;color:var(--muted)}
+.chip.rest{background:transparent;color:var(--ink);border:2px solid rgba(246,241,227,.35)}
+.empty{color:var(--muted);font-size:14px;align-self:center}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;place-items:center;z-index:10;padding:16px}
+.overlay.on{display:grid}
+.card{background:var(--ink);color:#141414;border-radius:24px;padding:28px 24px;text-align:center;width:min(92vw,360px);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.card p{margin:0;font-size:18px}
+.big{font-size:120px;line-height:1;font-weight:800;color:#0a0a0a;margin:8px 0 4px}
+.card button{background:#141414;color:var(--ink);font-weight:700;margin-top:16px;min-width:160px}
+.card .ghost{color:#141414;border-color:#141414;background:transparent}
+.pop{animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){.pop{animation:none}}
+.tabs{display:flex;gap:6px;background:rgba(255,255,255,.08);padding:5px;border-radius:999px;width:100%;max-width:420px}
+.tabs button{flex:1;background:transparent;color:var(--muted);font-weight:700;min-height:44px;padding:0 10px}
+.tabs button[aria-selected=true]{background:var(--ink);color:#0a0a0a}
+.list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.list li{display:flex;gap:10px;align-items:center}
+.list .chip{flex:none}
+.reto{font-size:22px;font-weight:800;line-height:1.2;margin:6px 0 4px !important}
+details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:32px}
+.edit{display:grid;gap:8px;margin-top:10px}
+.edit label{display:flex;gap:10px;align-items:center}
+.edit b{width:28px;flex:none;text-align:center}
+.edit input{flex:1;font:inherit;font-size:16px;background:#0a0a0a;color:var(--ink);border:1px solid #444;border-radius:10px;padding:10px 12px;min-height:44px}
+.edit input:focus-visible{outline:2px solid #fff}
+.hint{font-size:13px;color:var(--muted);margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">Premios y castigos</h1>
+  <p class="sub" id="status"></p>
+  <div class="wheel">
+    <div class="pointer" aria-hidden="true"></div>
+    <canvas id="cv" width="920" height="920" role="img" aria-label="Ruleta"></canvas>
+    <div class="hub" aria-label="Stroit"><svg viewBox="0 0 140 127" xmlns="http://www.w3.org/2000/svg"><path d="M140 0V113.669H119.966V18.0733H69.7336V0H140ZM95.1602 44.9061V62.5878H17.5282V109.318H78.8828V127H0V44.9061H95.1602Z" fill="#f2f2f2"/></svg></div>
+  </div>
+  <button id="spin" type="button">Girar</button>
+  <section aria-live="polite">
+    <h2>Ya salieron</h2>
+    <div id="out"></div>
+  </section>
+  <section>
+    <h2>Quedan en la ruleta</h2>
+    <div class="chips" id="left"></div>
+  </section>
+  <section id="editor">
+    <details>
+      <summary>Editar premios y castigos</summary>
+      <div class="edit" id="edit"></div>
+      <p class="hint">Los cambios se guardan solos en este celular. Qué número es premio o castigo se sortea en secreto al reiniciar.</p>
+    </details>
+  </section>
+  <div class="row">
+    <button class="ghost" id="undo" type="button">Regresar el último</button>
+    <button class="ghost" id="reset" type="button">Reiniciar y volver a sortear</button>
+  </div>
+</main>
+
+<div class="overlay" id="res" role="dialog" aria-modal="true" aria-labelledby="resT">
+  <div class="card pop" id="resCard">
+    <p id="resT">Salió el número</p>
+    <div class="big" id="resN">7</div>
+    <p class="reto" id="resR"></p>
+    <p id="resS"></p>
+    <button id="ok" type="button">Continuar</button>
+  </div>
+</div>
+<div class="overlay" id="conf" role="dialog" aria-modal="true" aria-labelledby="confT">
+  <div class="card">
+    <p id="confT">¿Reiniciar la ruleta? Se vuelve a sortear qué números son premio y cuáles castigo.</p>
+    <div class="row"><button class="ghost" id="no" type="button">Cancelar</button><button id="yes" type="button">Reiniciar</button></div>
+  </div>
+</div>
+
+<script>
+{
+const TOTAL=11,NP=6,NC=5;
+const COLORS=['#1a1a1a','#5c5c5c','#2e2e2e','#7a7a7a','#242424','#4a4a4a','#111111','#6b6b6b','#383838','#8a8a8a','#545454'];
+const KEY='ruleta-premios-castigos-v1';
+const PREMIOS=['Regalo 1','Regalo 2','Regalo 3','Regalo 4','Regalo 5','Regalo 6'];
+const CASTIGOS=['Guardia mañana','Diez lagartijas','35 sentadillas','Meter la cabeza en un balde con agua fría','Shot de 5 segundos'];
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let state=null,rot=0,spinning=false,audio=null;
+
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function deal(){return shuffle([...Array.from({length:NP},(_,i)=>'p'+i),...Array.from({length:NC},(_,i)=>'c'+i)])}
+function fresh(p,c){return{left:Array.from({length:TOTAL},(_,i)=>i+1),out:[],map:deal(),premios:p||PREMIOS.slice(),castigos:c||CASTIGOS.slice()}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+const ok=s=>s&&Array.isArray(s.left)&&Array.isArray(s.out)&&Array.isArray(s.map)&&s.map.length===TOTAL&&Array.isArray(s.premios)&&Array.isArray(s.castigos);
+function load(d){
+  if(ok(d))return d;
+  try{const s=JSON.parse(localStorage.getItem(KEY));if(ok(s))return s}catch(e){}
+  return fresh();
+}
+function info(num){
+  const k=state.map[num-1],i=+k.slice(1);
+  return k[0]==='p'?{c:false,tipo:'Premio',txt:state.premios[i]||''}:{c:true,tipo:'Castigo',txt:state.castigos[i]||''};
+}
+
+function draw(){
+  const S=cv.width,c=S/2,r=c-4,L=state.left,n=L.length;
+  ctx.clearRect(0,0,S,S);
+  if(!n){ctx.fillStyle='#1a1a1a';ctx.beginPath();ctx.arc(c,c,r,0,Math.PI*2);ctx.fill();return}
+  const seg=Math.PI*2/n,fs=n>6?88:110;
+  L.forEach((num,i)=>{
+    const a0=-Math.PI/2+rot+i*seg;
+    ctx.beginPath();ctx.moveTo(c,c);ctx.arc(c,c,r,a0,a0+seg);ctx.closePath();
+    ctx.fillStyle=COLORS[i%COLORS.length];ctx.fill();
+    ctx.strokeStyle='rgba(220,220,220,.7)';ctx.lineWidth=4;ctx.stroke();
+    ctx.save();ctx.translate(c,c);ctx.rotate(a0+seg/2);
+    ctx.fillStyle='#fff';ctx.font='800 '+fs+'px Figtree, system-ui, sans-serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';ctx.shadowColor='rgba(0,0,0,.35)';ctx.shadowBlur=8;
+    ctx.translate(r*0.68,0);ctx.rotate(Math.PI/2);ctx.fillText(String(num),0,0);
+    if(num===6||num===9)ctx.fillRect(-fs*0.22,fs*0.5,fs*0.44,fs*0.07);
+    ctx.restore();
+  });
+}
+
+function render(){
+  draw();
+  const n=state.left.length;
+  const pOut=state.out.filter(x=>!info(x).c).length,cOut=state.out.length-pOut;
+  $('out').className='list';
+  $('out').innerHTML=state.out.length?state.out.map(x=>{const f=info(x);return '<li><span class="chip'+(f.c?' c':'')+'">'+x+'</span><span><span class="tag">'+f.tipo+'</span><br>'+esc(f.txt)+'</span></li>'}).join(''):'<span class="empty">Todavía ninguno</span>';
+  $('left').innerHTML=n?state.left.map(x=>'<span class="chip rest">'+x+'</span>').join(''):'<span class="empty">Ya no quedan números</span>';
+  $('spin').disabled=spinning||!n;
+  $('spin').textContent=n?'Girar':'Ya salieron todos';
+  $('undo').disabled=spinning||!state.out.length;
+  $('reset').disabled=spinning;
+  $('status').textContent=n?('Quedan '+(NP-pOut)+' premio'+(NP-pOut===1?'':'s')+' y '+(NC-cOut)+' castigo'+(NC-cOut===1?'':'s')+'.'):'Ya salieron los 11 números.';
+}
+
+function buildEditor(){
+  const row=(k,i,t)=>'<label><b>'+(i+1)+'</b><input id="'+k+'-'+(i+1)+'" type="text" value="'+esc(t)+'" aria-label="'+(k==='premio'?'Premio ':'Castigo ')+(i+1)+'"></label>';
+  $('edit').innerHTML='<h3>Premios</h3>'+state.premios.map((t,i)=>row('premio',i,t)).join('')+'<h3>Castigos</h3>'+state.castigos.map((t,i)=>row('castigo',i,t)).join('');
+}
+$('edit').addEventListener('input',e=>{
+  const [k,i]=e.target.id.split('-');const arr=k==='premio'?state.premios:state.castigos;
+  if(arr&&+i>0){arr[+i-1]=e.target.value;save();render()}
+});
+
+function tick(){
+  if(!audio)return;
+  const o=audio.createOscillator(),g=audio.createGain();
+  o.frequency.value=1400;o.type='square';
+  g.gain.setValueAtTime(.06,audio.currentTime);g.gain.exponentialRampToValueAtTime(.0001,audio.currentTime+.04);
+  o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.05);
+}
+
+function spin(){
+  const L=state.left;
+  if(spinning||!L.length)return;
+  try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume()}catch(e){audio=null}
+  const n=L.length,seg=Math.PI*2/n,TAU=Math.PI*2;
+  const pick=Math.floor(Math.random()*n);
+  const target=-(pick+0.5)*seg+(Math.random()-.5)*seg*0.7;
+  const delta=((target-rot)%TAU+TAU)%TAU;
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const turns=reduce?1:5+Math.floor(Math.random()*3);
+  const start=rot,end=rot+turns*TAU+delta,dur=reduce?900:5200,t0=performance.now();
+  let last=Math.floor(((-start)%TAU+TAU)%TAU/seg);
+  spinning=true;render();
+  function frame(t){
+    const p=Math.min(1,(t-t0)/dur),e=1-Math.pow(1-p,4);
+    rot=start+(end-start)*e;
+    const s=Math.floor(((-rot)%TAU+TAU)%TAU/seg);
+    if(s!==last){last=s;tick()}
+    draw();
+    if(p<1)requestAnimationFrame(frame);else finish(pick);
+  }
+  requestAnimationFrame(frame);
+}
+
+function finish(i){
+  const num=state.left[i],f=info(num);
+  rot=rot%(Math.PI*2);
+  $('resT').textContent='Número '+num;
+  $('resN').textContent=f.c?'Castigo':'¡Premio!';
+  $('resN').style.fontSize='64px';
+  $('resR').textContent=f.txt;$('resR').hidden=false;
+  const rest=state.left.length-1;
+  $('resS').textContent=rest?('Se quita de la ruleta. Quedan '+rest+'.'):'Era el último número.';
+  const card=$('resCard');card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
+  $('res').classList.add('on');$('ok').focus();
+  state.left.splice(i,1);state.out.push(num);save();
+}
+function closeRes(){$('res').classList.remove('on');spinning=false;render();$('spin').focus()}
+
+$('spin').addEventListener('click',spin);
+$('ok').addEventListener('click',closeRes);
+$('res').addEventListener('click',e=>{if(e.target.id==='res')closeRes()});
+$('undo').addEventListener('click',()=>{
+  if(spinning||!state.out.length)return;
+  state.left.push(state.out.pop());state.left.sort((a,b)=>a-b);save();render();
+});
+$('reset').addEventListener('click',()=>{$('conf').classList.add('on');$('no').focus()});
+$('no').addEventListener('click',()=>$('conf').classList.remove('on'));
+$('yes').addEventListener('click',()=>{state=fresh(state.premios,state.castigos);rot=0;save();$('conf').classList.remove('on');buildEditor();render()});
+addEventListener('keydown',e=>{if(e.key==='Escape'){if($('res').classList.contains('on'))closeRes();$('conf').classList.remove('on')}});
+
+function start(d){
+  state=load(d);
+  window.claude?.hot?.snapshot?.(()=>state);
+  buildEditor();render();
+  document.fonts?.ready?.then(draw);
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??null);
+}
+</script>
+</body>
+</html>
