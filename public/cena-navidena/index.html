@@ -13,7 +13,7 @@
 <meta property="og:locale" content="es_MX">
 <meta property="og:site_name" content="Stroit Surfaces">
 <meta property="og:title" content="Cena de fin de año · Equipo Stroit">
-<meta property="og:description" content="Save the date: viernes 18 de diciembre, 6:00 pm. Lugar sorpresa en Pachuca.">
+<meta property="og:description" content="Viernes 18 de diciembre, 6:00 pm, Pachuca. Ya puedes ver la ubicación.">
 <meta property="og:url" content="https://stroitsurfaces.com/cena-navidena/">
 <meta property="og:image" content="https://stroitsurfaces.com/cena-navidena/og-image.jpg">
 <meta property="og:image:width" content="1200">
@@ -122,6 +122,10 @@ section{padding-block:72px}
 .seal-in .v{font-size:13px;letter-spacing:.34em;text-transform:uppercase;padding-left:.34em}
 .seal-in .s{font-size:13px;color:var(--mist);max-width:20ch}
 .secret p{margin:0;color:var(--mist);max-width:32ch}
+.place{position:relative;margin:0;width:min(86vw,360px);padding:10px;border:1px solid var(--line);background:rgba(9,24,19,.35)}
+.place::after{content:"";position:absolute;inset:18px;border:1px solid rgba(232,207,150,.45);pointer-events:none}
+.place img{display:block;width:100%;height:auto;aspect-ratio:538/356;object-fit:cover}
+.fact .s a{color:var(--gold-hi);text-underline-offset:3px}
 
 /* Cuenta regresiva */
 .count{text-align:center;display:grid;justify-items:center;gap:26px}
@@ -269,20 +273,17 @@ section{padding-block:72px}
     <div class="facts rv">
       <div class="fact"><span class="label">Hora</span><span class="v">6:00 pm</span><span class="s">Llega a tiempo</span></div>
       <div class="fact"><span class="label">Ciudad</span><span class="v">Pachuca</span><span class="s">Hidalgo</span></div>
-      <div class="fact"><span class="label">Lugar</span><span class="v">Sorpresa</span><span class="s">Lo revelamos pronto</span></div>
+      <div class="fact"><span class="label">Lugar</span><span class="v">Revelado</span><span class="s"><a href="#lugar">Ver abajo</a></span></div>
     </div>
   </section>
 
-  <section class="wrap secret">
+  <section class="wrap secret" id="lugar">
     <div class="label rv">El lugar</div>
-    <div class="seal rv">
-      <div class="seal-in">
-        <span class="qm" aria-hidden="true">?</span>
-        <span class="v">Por revelar</span>
-        <span class="s">Te compartiremos la ubicación unos días antes.</span>
-      </div>
-    </div>
-    <p class="rv">Por ahora solo aparta la fecha. Lo demás corre por nuestra cuenta.</p>
+    <figure class="place rv">
+      <img src="/cena-navidena/lugar.jpg" alt="Interior del restaurante donde será la cena" width="538" height="356" loading="lazy" decoding="async">
+    </figure>
+    <p class="rv">Aquí nos vemos a las 6:00 pm. Lo demás corre por nuestra cuenta.</p>
+    <a class="btn rv" target="_blank" rel="noopener" href="https://maps.app.goo.gl/Us6XqRKCpzz1qssC8">Abrir ubicación en Maps</a>
   </section>
 
   <section class="wrap count">
@@ -293,7 +294,7 @@ section{padding-block:72px}
       <div class="unit"><b id="cd-m">--</b><span>Min</span></div>
       <div class="unit"><b id="cd-s">--</b><span>Seg</span></div>
     </div>
-    <a class="btn rv" id="gcal" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/render?action=TEMPLATE&amp;text=Cena%20navide%C3%B1a%20Stroit&amp;dates=20261219T000000Z%2F20261219T050000Z&amp;details=Cena%20de%20fin%20de%20a%C3%B1o%20del%20equipo%20Stroit.%20Lugar%20sorpresa%3A%20te%20compartiremos%20la%20ubicaci%C3%B3n%20unos%20d%C3%ADas%20antes.&amp;location=Pachuca%2C%20Hidalgo">Agregar a mi calendario</a>
+    <a class="btn rv" id="gcal" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/render?action=TEMPLATE&amp;text=Cena%20navide%C3%B1a%20Stroit&amp;dates=20261219T000000Z%2F20261219T050000Z&amp;details=Cena%20de%20fin%20de%20a%C3%B1o%20del%20equipo%20Stroit.%20Ubicaci%C3%B3n%3A%20https%3A%2F%2Fmaps.app.goo.gl%2FUs6XqRKCpzz1qssC8&amp;location=https%3A%2F%2Fmaps.app.goo.gl%2FUs6XqRKCpzz1qssC8">Agregar a mi calendario</a>
   </section>
 
   <footer class="wrap close">
