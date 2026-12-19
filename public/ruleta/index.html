@@ -83,14 +83,14 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:32p
   </section>
   <section id="editor">
     <details>
-      <summary>Editar premios y castigos</summary>
+      <summary>Editar castigos</summary>
       <div class="edit" id="edit"></div>
-      <p class="hint">Los cambios se guardan solos en este celular. Qué número es premio o castigo se sortea en secreto al reiniciar.</p>
+      <p class="hint">Los cambios se guardan solos en este celular. Premios: 4, 7, 8, 9, 10 y 11. Castigos: 1, 2, 3, 5 y 6.</p>
     </details>
   </section>
   <div class="row">
     <button class="ghost" id="undo" type="button">Regresar el último</button>
-    <button class="ghost" id="reset" type="button">Reiniciar y volver a sortear</button>
+    <button class="ghost" id="reset" type="button">Reiniciar 1 al 11</button>
   </div>
 </main>
 
@@ -105,7 +105,7 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:32p
 </div>
 <div class="overlay" id="conf" role="dialog" aria-modal="true" aria-labelledby="confT">
   <div class="card">
-    <p id="confT">¿Reiniciar la ruleta? Se vuelve a sortear qué números son premio y cuáles castigo.</p>
+    <p id="confT">¿Reiniciar la ruleta con los 11 números?</p>
     <div class="row"><button class="ghost" id="no" type="button">Cancelar</button><button id="yes" type="button">Reiniciar</button></div>
   </div>
 </div>
@@ -114,7 +114,8 @@ details summary{cursor:pointer;color:var(--muted);font-weight:600;min-height:32p
 {
 const TOTAL=11,NP=6,NC=5;
 const COLORS=['#1a1a1a','#5c5c5c','#2e2e2e','#7a7a7a','#242424','#4a4a4a','#111111','#6b6b6b','#383838','#8a8a8a','#545454'];
-const KEY='ruleta-premios-castigos-v1';
+const KEY='ruleta-premios-castigos-v3';
+const PNUMS=[4,7,8,9,10,11],CNUMS=[1,2,3,5,6];
 const PREMIOS=['Regalo 1','Regalo 2','Regalo 3','Regalo 4','Regalo 5','Regalo 6'];
 const CASTIGOS=['Guardia mañana','Diez lagartijas','35 sentadillas','Meter la cabeza en un balde con agua fría','Shot de 5 segundos'];
 const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
@@ -124,7 +125,7 @@ let state=null,rot=0,spinning=false,audio=null;
 
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function deal(){return shuffle([...Array.from({length:NP},(_,i)=>'p'+i),...Array.from({length:NC},(_,i)=>'c'+i)])}
-function fresh(p,c){return{left:Array.from({length:TOTAL},(_,i)=>i+1),out:[],map:deal(),premios:p||PREMIOS.slice(),castigos:c||CASTIGOS.slice()}}
+function fresh(p,c){const m=[],cs=shuffle(CNUMS.map((_,i)=>'c'+i));PNUMS.forEach((n,i)=>m[n-1]='p'+i);CNUMS.forEach((n,i)=>m[n-1]=cs[i]);return{left:Array.from({length:TOTAL},(_,i)=>i+1),out:[],map:m,premios:p||PREMIOS.slice(),castigos:c||CASTIGOS.slice()}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
 const ok=s=>s&&Array.isArray(s.left)&&Array.isArray(s.out)&&Array.isArray(s.map)&&s.map.length===TOTAL&&Array.isArray(s.premios)&&Array.isArray(s.castigos);
 function load(d){
@@ -134,7 +135,7 @@ function load(d){
 }
 function info(num){
   const k=state.map[num-1],i=+k.slice(1);
-  return k[0]==='p'?{c:false,tipo:'Premio',txt:state.premios[i]||''}:{c:true,tipo:'Castigo',txt:state.castigos[i]||''};
+  return k[0]==='p'?{c:false,tipo:'Premio',txt:''}:{c:true,tipo:'Castigo',txt:state.castigos[i]||''};
 }
 
 function draw(){
@@ -161,7 +162,7 @@ function render(){
   const n=state.left.length;
   const pOut=state.out.filter(x=>!info(x).c).length,cOut=state.out.length-pOut;
   $('out').className='list';
-  $('out').innerHTML=state.out.length?state.out.map(x=>{const f=info(x);return '<li><span class="chip'+(f.c?' c':'')+'">'+x+'</span><span><span class="tag">'+f.tipo+'</span><br>'+esc(f.txt)+'</span></li>'}).join(''):'<span class="empty">Todavía ninguno</span>';
+  $('out').innerHTML=state.out.length?state.out.map(x=>{const f=info(x);return '<li><span class="chip'+(f.c?' c':'')+'">'+x+'</span><span><span class="tag">'+f.tipo+'</span>'+(f.txt?'<br>'+esc(f.txt):'')+'</span></li>'}).join(''):'<span class="empty">Todavía ninguno</span>';
   $('left').innerHTML=n?state.left.map(x=>'<span class="chip rest">'+x+'</span>').join(''):'<span class="empty">Ya no quedan números</span>';
   $('spin').disabled=spinning||!n;
   $('spin').textContent=n?'Girar':'Ya salieron todos';
@@ -172,7 +173,7 @@ function render(){
 
 function buildEditor(){
   const row=(k,i,t)=>'<label><b>'+(i+1)+'</b><input id="'+k+'-'+(i+1)+'" type="text" value="'+esc(t)+'" aria-label="'+(k==='premio'?'Premio ':'Castigo ')+(i+1)+'"></label>';
-  $('edit').innerHTML='<h3>Premios</h3>'+state.premios.map((t,i)=>row('premio',i,t)).join('')+'<h3>Castigos</h3>'+state.castigos.map((t,i)=>row('castigo',i,t)).join('');
+  $('edit').innerHTML='<h3>Castigos</h3>'+state.castigos.map((t,i)=>row('castigo',i,t)).join('');
 }
 $('edit').addEventListener('input',e=>{
   const [k,i]=e.target.id.split('-');const arr=k==='premio'?state.premios:state.castigos;
@@ -217,7 +218,7 @@ function finish(i){
   $('resT').textContent='Número '+num;
   $('resN').textContent=f.c?'Castigo':'¡Premio!';
   $('resN').style.fontSize='64px';
-  $('resR').textContent=f.txt;$('resR').hidden=false;
+  $('resR').textContent=f.txt;$('resR').hidden=!f.txt;
   const rest=state.left.length-1;
   $('resS').textContent=rest?('Se quita de la ruleta. Quedan '+rest+'.'):'Era el último número.';
   const card=$('resCard');card.classList.remove('pop');void card.offsetWidth;card.classList.add('pop');
